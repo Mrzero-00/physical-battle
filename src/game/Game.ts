@@ -323,7 +323,8 @@ export class Game {
   }
 
   private anyRunPressed(): boolean {
-    return [0, 1].some((i) => this.input.intent(i).runPressed);
+    for (let i = 0; i < this.mode; i++) if (this.input.intent(i).runPressed) return true;
+    return false;
   }
 
   private updateTitle(): void {
@@ -367,17 +368,18 @@ export class Game {
         else this.sfx.place('reject');
       }
       this.build.updateGhost(i, c);
-      if (intent.action) {
-        const feedback = this.build.act(i);
-        if (feedback === 'place') {
-          this.sfx.place('place');
-          if (this.session.current.firstPlaceSeconds === null) this.session.current.firstPlaceSeconds = this.buildElapsed;
-        } else if (feedback === 'pick') this.sfx.place('pick');
-        else this.sfx.place('reject');
-        this.build.updateGhost(i, c);
-      }
       this.holdTime[i] = intent.runHeld ? this.holdTime[i] + dt : 0;
     }
+    for (let i = 0; i < this.mode; i++) {
+      if (!this.input.intent(i).action) continue;
+      const feedback = this.build.act(i);
+      if (feedback === 'place') {
+        this.sfx.place('place');
+        if (this.session.current.firstPlaceSeconds === null) this.session.current.firstPlaceSeconds = this.buildElapsed;
+      } else if (feedback === 'pick') this.sfx.place('pick');
+      else this.sfx.place('reject');
+    }
+    for (let i = 0; i < this.mode; i++) this.build.updateGhost(i, this.characters[i]);
     const gauge = Math.max(...this.holdTime.slice(0, this.mode)) / HOLD_TO_RUN;
     this.screens.build(this.goal, this.phase === 'repair' ? '수리' : '빌드', this.buildTimeLeft, gauge, (k) => this.build.budget(k), this.playerPanels());
     if (gauge >= 1 || this.buildTimeLeft <= 0) this.startAction();
@@ -443,9 +445,8 @@ export class Game {
   }
 
   private updateResult(): void {
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < this.mode; i++) {
       const intent = this.input.intent(i);
-      if (i >= this.mode && !intent.runPressed) continue;
       if (intent.runPressed) return this.resultContinue();
       if (intent.action) return this.startReplay();
       if (intent.cycle) return this.skipGoal();
@@ -528,7 +529,7 @@ export class Game {
       buildTimeLeft: this.buildTimeLeft,
       timeScale: this.timeScale,
       slowMoShown: this.slowMoShown,
-      camera: { mode: this.stage.cameraMode },
+      camera: { mode: this.stage.cameraMode, roomBounds: this.stage.roomBounds() },
       players: this.build.players.slice(0, this.mode).map((p, i) => ({
         position: { x: this.characters[i].x, z: this.characters[i].z },
         frozen: p.pose,

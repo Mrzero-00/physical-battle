@@ -28,7 +28,7 @@ interface ThreeGameDiagnostics {
   buildTimeLeft: number;
   timeScale: number;
   slowMoShown: boolean;
-  camera: { mode: string };
+  camera: { mode: string; roomBounds: { minX: number; maxX: number; minY: number; maxY: number } };
   players: { position: { x: number; z: number }; frozen: string | null; selectedPart: string | null; rot: number; ghost: ThreeGameGhostDiag | null }[];
   placementCount: number;
   budgetLeft: Record<string, number>;

@@ -31,11 +31,19 @@ export interface CharacterView {
 
 const PLAYER_COLORS = ['#ff7a5c', '#3cc6b4'];
 const CAMERA_DIR = new THREE.Vector3(1, 1.2, 1.3).normalize();
-const OVERVIEW_TARGET = new THREE.Vector3(0, 0.55, -0.1);
+const BASE_TARGET = new THREE.Vector3(0, 0.55, -0.1);
 const SCREEN_RIGHT = new THREE.Vector3(CAMERA_DIR.z, 0, -CAMERA_DIR.x).normalize();
-const RESULT_TARGET = OVERVIEW_TARGET.clone().addScaledVector(SCREEN_RIGHT, 2.2);
-const VIEW_HEIGHT = 9.6;
-const MIN_VIEW_WIDTH = 15;
+const SCREEN_UP = new THREE.Vector3().crossVectors(SCREEN_RIGHT, CAMERA_DIR.clone().negate()).normalize();
+const FIT_MARGIN = 0.35;
+const ROOM_POINTS: Vec3[] = [
+  vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.minZ - 0.15),
+  vec(ROOM.maxX, ROOM.wallHeight, ROOM.minZ - 0.15),
+  vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.maxZ),
+  vec(ROOM.minX, -0.2, ROOM.minZ),
+  vec(ROOM.maxX, -0.2, ROOM.minZ),
+  vec(ROOM.minX, -0.2, ROOM.maxZ),
+  vec(ROOM.maxX, -0.2, ROOM.maxZ),
+];
 
 function coloredBox(box: Box3, color: string): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z);
@@ -81,11 +89,13 @@ export class Stage {
   private readonly breakMarker: THREE.Group;
   private runVisuals: RunVisual[] = [];
   private starterGroup: THREE.Group | null = null;
-  private focus = OVERVIEW_TARGET.clone();
-  private target = OVERVIEW_TARGET.clone();
+  private overviewTarget = BASE_TARGET.clone();
+  private resultTarget = BASE_TARGET.clone();
+  private focus = BASE_TARGET.clone();
+  private target = BASE_TARGET.clone();
   private zoom = 1;
   private viewWidth = 16;
-  private viewHeight = VIEW_HEIGHT;
+  private viewHeight = 9.6;
   private smokeAge = -1;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -107,6 +117,7 @@ export class Stage {
     this.breakMarker = this.buildBreakMarker();
     this.markers.add(this.breakMarker);
     this.resize();
+    this.target.copy(this.overviewTarget);
   }
 
   private buildLights(): void {
@@ -385,11 +396,11 @@ export class Stage {
   update(dt: number, time: number): void {
     const desired =
       this.cameraMode === 'overview'
-        ? OVERVIEW_TARGET
+        ? this.overviewTarget
         : this.cameraMode === 'result'
-          ? RESULT_TARGET
+          ? this.resultTarget
           : this.cameraMode === 'action'
-            ? OVERVIEW_TARGET.clone().lerp(this.focus, 0.35)
+            ? this.overviewTarget.clone().lerp(this.focus, 0.35)
             : this.focus;
     const desiredZoom = this.cameraMode === 'overview' ? 1 : this.cameraMode === 'result' ? 0.95 : this.cameraMode === 'action' ? 1.2 : 1.9;
     const k = 1 - Math.exp(-dt * 3.5);
@@ -427,13 +438,47 @@ export class Stage {
       this.renderer.setSize(width, height, false);
     }
     const aspect = width / height;
-    this.viewHeight = Math.max(VIEW_HEIGHT, MIN_VIEW_WIDTH / aspect);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of ROOM_POINTS) {
+      const d = new THREE.Vector3(p.x, p.y, p.z).sub(BASE_TARGET);
+      const x = d.dot(SCREEN_RIGHT);
+      const y = d.dot(SCREEN_UP);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    this.overviewTarget = BASE_TARGET.clone()
+      .addScaledVector(SCREEN_RIGHT, (minX + maxX) / 2)
+      .addScaledVector(SCREEN_UP, (minY + maxY) / 2);
+    this.resultTarget = this.overviewTarget.clone().addScaledVector(SCREEN_RIGHT, 2.2);
+    const fitWidth = maxX - minX + FIT_MARGIN * 2;
+    const fitHeight = maxY - minY + FIT_MARGIN * 2;
+    this.viewHeight = Math.max(fitHeight, fitWidth / aspect);
     this.viewWidth = this.viewHeight * aspect;
     this.camera.left = -this.viewWidth / 2;
     this.camera.right = this.viewWidth / 2;
     this.camera.top = this.viewHeight / 2;
     this.camera.bottom = -this.viewHeight / 2;
     this.camera.updateProjectionMatrix();
+  }
+
+  roomBounds(): { minX: number; maxX: number; minY: number; maxY: number } {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of ROOM_POINTS) {
+      const s = this.project(p);
+      minX = Math.min(minX, s.x);
+      maxX = Math.max(maxX, s.x);
+      minY = Math.min(minY, s.y);
+      maxY = Math.max(maxY, s.y);
+    }
+    return { minX, maxX, minY, maxY };
   }
 
   project(point: Vec3): { x: number; y: number } {

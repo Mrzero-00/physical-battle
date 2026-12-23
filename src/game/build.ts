@@ -114,10 +114,10 @@ export class BuildState {
       p.rot = removed.rot;
       return 'pick';
     }
-    if (g.state === 'place' && p.kind) {
+    if (g.state === 'place' && p.kind && g.kind === p.kind && g.rot === p.rot) {
       const action = resolveAction(this.goal, this.layout, p.kind, g.gx, g.gz, p.rot);
-      if (action.type !== 'place') return 'reject';
-      addPlacement(this.layout, p.kind, g.gx, g.gz, Math.round(action.check.y * 1000), p.rot);
+      if (action.type !== 'place' || Math.round(action.check.y * 1000) !== g.yMm) return 'reject';
+      addPlacement(this.layout, p.kind, g.gx, g.gz, g.yMm, p.rot);
       this.ensureKind(p);
       return 'place';
     }

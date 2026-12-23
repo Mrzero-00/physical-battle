@@ -59,8 +59,20 @@ test('AC-3 시작 화면에서 빌드까지 가고 W로 P1이 화면 위쪽으�
 
   await page.keyboard.press('Digit1');
   await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.phase === 'goal');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(250);
+  expect(await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.phase), '1인 모드는 P2 키를 무시한다').toBe('goal');
   await page.keyboard.press('Space');
   await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.phase === 'build');
+  await page.waitForTimeout(1200);
+  const view = await page.evaluate(() => ({ b: window.__THREE_GAME_DIAGNOSTICS__?.camera.roomBounds, w: window.innerWidth, h: window.innerHeight }));
+  expect(view.b, 'AC-18 방 전체가 화면 안에 들어온다').toBeTruthy();
+  if (view.b) {
+    expect(view.b.minX).toBeGreaterThanOrEqual(0);
+    expect(view.b.minY).toBeGreaterThanOrEqual(0);
+    expect(view.b.maxX).toBeLessThanOrEqual(view.w);
+    expect(view.b.maxY).toBeLessThanOrEqual(view.h);
+  }
 
   const sample = await sampleCanvas(page);
   expect(sample, JSON.stringify(sample)).toMatchObject({ ok: true });
