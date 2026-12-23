@@ -779,6 +779,8 @@ kbd {
 }
 
 .head-tag {
+  display: flex;
+  align-items: center;
   position: absolute;
   top: 0;
   left: 0;
@@ -792,6 +794,8 @@ kbd {
 }
 
 .guide {
+  display: flex;
+  align-items: center;
   font-size: max(16px, 2.2vh);
 }
 
@@ -809,6 +813,22 @@ kbd {
   color: #fff;
   font-size: 1em;
   text-align: center;
+}
+
+.guide kbd.mark {
+  min-width: 1em;
+  padding: 0.39em 0.2em 0.38em;
+  font-size: 1.7em;
+  font-weight: 900;
+  line-height: 0;
+}
+
+.guide kbd.high {
+  padding-block: 0.5em 0.27em;
+}
+
+.guide kbd.low {
+  padding-block: 0.27em 0.5em;
 }
 
 .guide.pad kbd {

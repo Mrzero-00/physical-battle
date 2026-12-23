@@ -103,6 +103,7 @@ export const NUDGES: Record<NudgeKind, { icon: string; label: string; subject: s
 };
 const HELPER_NOTES = { used: '썼어요', frozen: '굳음', lost: '연결 끊김' };
 
+const MARK_KEYS: Record<string, string> = { '/': 'mark', ';': 'mark low', ',': 'mark low', '.': 'mark low', "'": 'mark high' };
 const JOIN_KEYS = CONTROL_COLUMNS.map(([d]) => (DEVICES[d].pad === null ? DEVICES[d].names.place : `패드 ${DEVICES[d].names.place}`));
 
 function keyCaps(names: string[]): string {
@@ -110,7 +111,8 @@ function keyCaps(names: string[]): string {
 }
 
 function guideHtml({ text, keys, pad }: Hint): string {
-  return `<span class="guide${pad ? ' pad' : ''}">${keyCaps(keys)}${esc(text)}</span>`;
+  const caps = keys.map((k) => `<kbd class="${MARK_KEYS[k] ?? ''}">${esc(k)}</kbd>`);
+  return `<span class="guide${pad ? ' pad' : ''}">${caps.join('')}${esc(text)}</span>`;
 }
 
 function starConditions(goal: GoalDef): string[] {

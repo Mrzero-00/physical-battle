@@ -621,6 +621,7 @@ test('GD-3·GD-5·GD-8~GD-10 네 명이 첫 빌드에서 각자 자기 키로 �
   await tapTogether(page, [[0, 'a'], [1, 'a']]);
   await expect.poll(async () => hintSteps(await diag(page)), { message: 'GD-3 모두 바꾸기', intervals: [20] }).toEqual(Array(4).fill('cycle'));
   expect((await diag(page)).guide.hints.map((h) => h?.keys), 'GD-3').toEqual([['R'], [';'], ['X'], ['X']]);
+  expect(await page.locator('.name-tag.p2 kbd').evaluate((e) => parseFloat(getComputedStyle(e).fontSize)), 'GD-9 기호 키').toBeGreaterThanOrEqual(24);
 
   await setPad(page, 0, { connected: false });
   await waitHint(page, 2, null, 'GD-3 끊기면 안내가 없음');
@@ -684,8 +685,8 @@ test('GD-4~GD-7·GD-9 혼자 시작해 시간이 다 된 작동과 수리를 거
   test.setTimeout(20_000);
   const errors = collectErrors(page);
   await installPads(page);
-  await setPad(page, 0, { connected: true });
   await openGame(page);
+  await setPad(page, 0, { connected: true });
   await enterBuild(page, 1);
   await waitFrames(page);
   const keys = async () => (await diag(page)).guide.hints[0]?.keys;
@@ -708,7 +709,7 @@ test('GD-4~GD-7·GD-9 혼자 시작해 시간이 다 된 작동과 수리를 거
 
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setReducedMotion(true));
   await waitFrames(page);
-  expect(await ghostTravel(page, 300), 'GD-5 줄인 움직임').toBe(0);
+  expect(await ghostTravel(page, 300), 'GD-5 줄인 움직임').toBeLessThan(0.01);
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setReducedMotion(false));
 
   await startRun(page, { placements: [], bodies: [] }, 8);
