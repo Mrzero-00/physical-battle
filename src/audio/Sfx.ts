@@ -23,7 +23,7 @@ export class Sfx {
   private noise: AudioBuffer | null = null;
   private fan: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private impactsThisFrame = 0;
-  private tap: MediaStreamAudioDestinationNode | null = null;
+  private tap: { output: MediaStreamAudioDestinationNode; silence: ConstantSourceNode } | null = null;
 
   get waking(): boolean {
     return this.ctx?.state === 'suspended';
@@ -31,13 +31,20 @@ export class Sfx {
 
   openTap(): MediaStreamTrack[] {
     if (!this.ctx || !this.master || this.ctx.state !== 'running') return [];
-    this.tap = this.ctx.createMediaStreamDestination();
-    this.master.connect(this.tap);
-    return this.tap.stream.getAudioTracks();
+    const output = this.ctx.createMediaStreamDestination();
+    const silence = this.ctx.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(output);
+    silence.start();
+    this.master.connect(output);
+    this.tap = { output, silence };
+    return output.stream.getAudioTracks();
   }
 
   closeTap(): void {
-    if (this.tap) this.master?.disconnect(this.tap);
+    if (!this.tap) return;
+    this.master?.disconnect(this.tap.output);
+    this.tap.silence.stop();
     this.tap = null;
   }
 
