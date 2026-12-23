@@ -112,6 +112,9 @@ describe('CL-8 작동 부분의 글자', () => {
   test('할아버지의 소리는 다른 판에 가려지면 뺀다', () => {
     const at = (x: number, y: number) => texts(layout({ calls: [{ player: 1, label: '입김' }], grandpa: { x, y, awake: false } })).some((t) => t.text === 'Zzz');
     expect([at(900, 300), at(600, 590), at(100, 60)]).toEqual([true, false, false]);
+    const beside = (x: number) => texts(layout({ heads: [{ x, y: 330 }], grandpa: { x: 900, y: 300, awake: false } })).map((t) => t.text);
+    expect(beside(900), '이름표를 덮지 않음').toEqual(expect.arrayContaining(['P1']));
+    expect([beside(900).includes('Zzz'), beside(700).includes('Zzz')]).toEqual([false, true]);
   });
 });
 

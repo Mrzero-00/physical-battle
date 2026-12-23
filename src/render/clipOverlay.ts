@@ -167,13 +167,14 @@ export function layoutClip(view: ClipView, measure: Measure): Plate[] {
     put(name, EDGE, CLIP_SIZE.height - EDGE - name.height),
     ...callPlates(view, measure),
   ];
+  const tags = nameTags(view.heads, measure);
   if (view.grandpa && inView(view.grandpa, CLIP_SIZE)) {
     const { x, y, awake } = view.grandpa;
     const plate = awake ? plateOf([{ text: '!', size: 44, color: white }], measure, danger) : plateOf([{ text: 'Zzz', size: 44, color: sleep }], measure);
     const sound = put(plate, x - plate.width / 2, y - plate.height / 2);
-    if (!plates.some((p) => overlaps(p, sound))) plates.unshift(sound);
+    if (![...tags, ...plates].some((p) => overlaps(p, sound))) plates.unshift(sound);
   }
-  return [...nameTags(view.heads, measure), ...plates];
+  return [...tags, ...plates];
 }
 
 export function fitClip(points: Point[], pixels: number, calls: number): Point & { zoom: number } {

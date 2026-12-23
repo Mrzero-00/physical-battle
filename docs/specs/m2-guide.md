@@ -1,6 +1,6 @@
 # M2 4단계 명세: 첫 판 안내 — 인간 장치
 
-- 초안은 ax-planner가 쓰고, 사용자의 위임에 따라 구현 담당 AI가 정해 승인했습니다(2026-12-24). 기준 커밋은 `c031468`입니다.
+- 초안은 ax-planner가 쓰고, 사용자의 위임에 따라 구현 담당 AI가 정해 승인했습니다(2026-12-24). 기준 커밋은 `aa9fa56`입니다.
 - 바탕: [M2 계획](m2-plan.md) "4단계: 첫 판 안내", [m2-party.md](m2-party.md)(이름표와 끊김), [m2-intervention.md](m2-intervention.md)(개입)
 - **안내**는 머리 위의 키 그림과 한두 단어, **글자 판**은 이름표나 안내가 적힌 흰 상자, **유령**은 반투명한 시작 물체(부품을 놓기 전에 보이는 고스트와 다름), **점**은 유령이 지나가는 길의 표시입니다. 수치는 모두 시작값입니다.
 
@@ -8,7 +8,7 @@
 처음 하는 사람이 설명 없이 첫 목표에서 부품을 놓고 스스로 작동하게 합니다. 지금은 빌드 화면에 `Space 길게: 작동!` 말고 키 안내가 없고, 시작 물체가 어디로 가는지도 작동해 봐야 압니다. 아래 수용 기준을 충족하고, 모든 작동 결과가 지금과 같고, 둘째 목표부터는 안내·유령·점이 없어야 합니다.
 
 ## 범위
-- **포함**: 첫 목표의 빌드·수리·작동에 나오는 안내, 유령과 점, 모든 목표에서 글자 판끼리 겹치지 않게 하기, 진단, 테스트, README
+- **포함**: 첫 목표의 빌드·수리·작동에 나오는 안내, 유령과 점, 모든 목표에서 글자 판끼리 겹치지 않게 하기, 진단, 테스트, README. 3단계 검수가 남긴 것 하나(클립에서 할아버지의 `Zzz`·`!`가 이름표와 겹치면 빼기)
 - **제외**: 시뮬레이션과 입력 규칙 변경, 놓은 부품까지 넣은 예측(작동 순간의 놀라움이 핵심이라서), 안내를 끄는 설정과 기록 저장, 운영체제의 줄인 움직임 설정과 잇기, 새 소리, 새 npm 패키지, 유료 API, 이미지·소리·글꼴 파일
 
 ## 정한 것과 이유
@@ -50,13 +50,13 @@
 - 키마다 `<kbd>` 하나씩 그리고, 패드 단추는 둥글게 그려 키보드의 A와 구분합니다. 글자는 16px 이상이고, 화면이 720보다 높으면 같이 커집니다(TV로 볼 때).
 
 ### 2. 글자 판의 자리 (`src/render/tagStack.ts`, DOM 없음)
-- 머리 위에 놓고, 번호 순서로 놓다가 겹치면 위로 올립니다. 위에 자리가 없으면 아래로 내리고, 아래에도 없으면 멈춥니다(낮은 창에서 끝없이 돌지 않게). 클립의 이름표가 쓰던 반복을 이 파일로 옮겨 함께 쓰며, 클립의 결과는 그대로입니다. 머리가 화면 밖이면 글자 판도 숨깁니다(리플레이의 확대 화면).
+- 머리 위에 놓고, 번호 순서로 놓다가 겹치면 위로 올립니다. 위에 자리가 없으면 아래로 내리고, 아래에도 없으면 멈춥니다(낮은 창에서 끝없이 돌지 않게). 클립의 이름표가 쓰던 반복을 이 파일로 옮겨 함께 쓰며, 클립에서 이름표가 놓이는 자리는 그대로입니다. 머리가 화면 밖이면 글자 판도 숨깁니다(리플레이의 확대 화면).
 - 시간 상자와 마지막 기회 배너도 피하고, 화면 가장자리에서 8px 안쪽에 둡니다. 겹칠락 말락 할 때 위아래로 떨지 않게, 이미 밀려난 판은 6px 더 떨어져야 돌아옵니다. 판의 크기는 글자나 창 크기가 바뀔 때만 다시 잽니다.
 
 ### 3. 유령 시작 물체 (`src/game/starterPath.ts`, DOM 없음)
 - 빈 배치로 시뮬레이션을 끝까지 돌려 시작 물체의 자리와 회전을 틱마다 적습니다. 첫 목표 카드가 뜰 때 한 번 계산합니다(재 보니 첫 계산은 70 ms 안팎).
 - 첫 빌드가 시작되면 유령이 구르고, 부품이 한 번도 놓이지 않은 동안 되풀이합니다. 길에는 0.25 m마다 옅은 점이 있습니다. 첫 부품이 놓이면 유령은 사라지고 점만 남으며, 그 부품을 다시 집어도 돌아오지 않습니다. 몸만 굳힌 것은 부품이 아니라서 계속 구릅니다.
-- 유령은 손가락 구멍까지 그린 시작 물체를 반투명하게 그린 것입니다. 점은 한 번에 그리고, 색은 `palette.ts`에 둡니다. 그리기는 3번 늘어납니다.
+- 유령은 손가락 구멍까지 그린 시작 물체를 반투명하게 그린 것입니다. 점은 한 번에 그리고, 색은 `palette.ts`에 있는 그 부품의 색을 씁니다.
 
 ### 4. 첫 작동
 첫 목표의 `action`에서, 굳지 않았고 이 세션에서 개입을 쓴 적이 없는 사람에게만 나옵니다. 입김 판정이 `ok`면 놓기 키와 `입김!`(`puff`), 마지막 기회가 열려 있고 `far`나 `miss`면 키 없이 `빨간 표시로!`(`mark`)입니다. 입김이든 점프든 기록되면 사라집니다. 오른쪽 위 개입 목록과 발밑 화살표는 그대로입니다.
@@ -76,20 +76,20 @@
 | 첫 목표를 끝내거나 건너뛴 뒤, 시작·목표 카드·결과·리플레이·클립·요약 | 안내도 유령도 점도 없음. 목표 이름이 아니라 `goalIndex`로 판단 |
 
 ### 6. 진단
-`guide`를 더합니다: `hints`(사람마다 `{ step, text, keys }`, 없으면 null), `path`(`loop`·`line`·null), `ghost`(유령의 화면 자리, 없으면 null). 기존 필드의 뜻은 그대로이고 새 테스트 훅은 없습니다.
+`guide`를 더합니다: `hints`(사람마다 `{ step, text, keys, pad }`, 없으면 null. `pad`는 패드의 단추면 true), `path`(`loop`·`line`·null), `ghost`(유령의 화면 자리, 없으면 null). 기존 필드의 뜻은 그대로이고 새 테스트 훅은 없습니다.
 
 ## 수용 기준 (테스트 이름이나 expect 메시지에 GD 번호를 넣음)
-- [ ] GD-1 하네스 4개(`npm run build`, `npm run verify:visual`, `npm run test:sim`, `npm run test:play`)가 통과하고 console error·pageerror가 0입니다. `git diff -U0 c031468 -- tests | grep -E "^-[^-]"`의 출력은 파일 맨 위의 타이틀 주석과 import 줄뿐입니다. `artifacts/m2/`에 `guide-start`, `guide-crowd`, `guide-frozen`, `guide-run`, `guide-chance`, `guide-solo` png가 생깁니다.
+- [ ] GD-1 하네스 4개(`npm run build`, `npm run verify:visual`, `npm run test:sim`, `npm run test:play`)가 통과하고 console error·pageerror가 0입니다. `git diff -U0 aa9fa56 -- tests | grep -E "^-[^-]"`의 출력은 파일 맨 위의 타이틀 주석과 import 줄뿐입니다. `artifacts/m2/`에 `guide-start`, `guide-crowd`, `guide-frozen`, `guide-run`, `guide-chance`, `guide-solo` png가 생깁니다.
 - [ ] GD-2 안내 규칙: "정한 것과 이유"와 1·4·5절의 안내 규칙마다 단위 테스트가 있습니다(`tests/game/guide.test.ts`). 0.99 m와 1 m, 5.9초와 6초, 인원 + 1개와 + 2개, 61초와 60초의 경계를 확인하고, 어떤 순서로 해도 이미 한 단계는 다시 나오지 않습니다(고른 부품이 떨어졌을 때의 `부품 바꾸기`만 예외). 풀어 본 적 없는 굳은 사람과 고른 부품이 떨어진 사람에게 안내가 비지 않습니다.
 - [ ] GD-3 네 명의 첫 빌드(키보드 둘, 패드 둘): 안내가 모두 `walk`이고 `keys`가 1절 표와 같습니다. 각자 자기 키로 하면 그 사람의 안내만 다음으로 바뀝니다. 경사가 들어가는 자리에서 굳으면 키 2개와 `풀기`, 한 번 더 누르면 키 1개입니다. 패드를 끊으면 그 사람의 안내만 null이 되고, 다른 패드로 이어받으면 하던 단계가 다시 나옵니다. 부품과 굳은 몸이 6개가 되면 앞 단계를 다 한 사람에게 `run`이 나오고, 0.6초 누르면 작동합니다.
 - [ ] GD-4 기기가 둘인 자리: `혼자 하기`에 패드 1을 연결하면 처음에는 키보드 키, 스틱을 움직이면 패드 키, 키보드를 누르거나 패드를 끊으면 다시 키보드 키입니다. 보이는 `.name-tag`는 0개이고 `.guide`는 1개입니다.
 - [ ] GD-5 유령: `starterPath`의 모든 틱이 빈 배치를 따로 돌린 시작 물체의 자리·회전과 같고, 그 작동의 hash가 `sim-golden.json`의 값(`0b86c886`)입니다(`tests/game/starter-path.test.ts`). 브라우저에서는 첫 빌드의 처음 1초 동안 `path`가 `loop`이고 `ghost`가 20px 넘게 움직입니다. 첫 부품을 놓으면 `line`이고 다시 집어도 `line`이며, 줄인 움직임이면 `ghost`가 움직이지 않습니다.
 - [ ] GD-6 첫 작동: 마지막 기회가 열리면 멀리 있는 사람은 `빨간 표시로!`, 곁으로 가서 판정이 `ok`가 되면 놓기 키와 `입김!`, 입김을 쓰면 null입니다. 리플레이와 클립에서는 모두 null입니다.
 - [ ] GD-7 어디에서만: 5절 마지막 행의 모든 곳에서 `hints`가 모두 null, `path`가 null이고 `.guide`가 보이지 않습니다(클립은 단위 테스트). 첫 목표 카드에서 시작 화면으로 돌아왔다가 다시 시작한 첫 빌드와 요약 뒤 새 판의 첫 빌드에서는 모두 `walk`이고 `path`가 `loop`입니다. `grep -rnE "localStorage|sessionStorage|indexedDB|document\.cookie" src` 출력이 없습니다.
-- [ ] GD-8 겹침: 네 명이 같은 점, 구경 자리, 시작 자리, 뒤쪽 구석에 있을 때 글자 판끼리, 글자 판과 시간 상자·배너가 겹치지 않고 모두 화면 안입니다(`tests/render/tag-stack.test.ts`). 720보다 높은 창(1920×1080)에서도 같고, 아주 낮은 창에서도 계산이 끝나며, 머리가 화면 밖이면 판이 없습니다. 브라우저에서 네 명이 한 자리에 모여도 보이는 글자 판끼리 겹치지 않습니다. `tests/render/clip-overlay.test.ts`는 고치지 않고 통과합니다.
+- [ ] GD-8 겹침: 네 명이 같은 점, 구경 자리, 시작 자리, 뒤쪽 구석에 있을 때 글자 판끼리, 글자 판과 시간 상자·배너가 겹치지 않고 모두 화면 안입니다(`tests/render/tag-stack.test.ts`). 720보다 높은 창(1920×1080)에서도 같고, 아주 낮은 창에서도 계산이 끝나며, 머리가 화면 밖이면 판이 없습니다. 브라우저에서 네 명이 한 자리에 모여도 보이는 글자 판끼리 겹치지 않습니다. `tests/render/clip-overlay.test.ts`의 기존 줄은 고치지 않고 통과합니다.
 - [ ] GD-9 글자: 안내의 문구와 키의 대비가 4.5 이상이고 키 글자가 16px 이상입니다. `guide-*.png`에서 키와 문구가 읽히고, 글자 판이 그 사람의 안전모와 얼굴을 가리지 않습니다(이미지 확인. 시간 상자나 배너를 피해 내려온 판은 안전모 위쪽을 덮을 수 있음).
 - [ ] GD-10 그리기: 네 명, 유령, 점이 보이는 첫 빌드와 네 명이 걷는 첫 작동에서 `renderer.calls`가 각각 300 이하입니다.
-- [ ] GD-11 지킨 것: `git diff --quiet c031468 -- src/sim src/input/Input.ts src/core tests/sim tests/fixtures package.json package-lock.json`의 종료 코드가 0입니다. 코드 파일의 주석은 맨 위 한 줄뿐이고, 부품·목표 id로 분기하지 않고, 새 색은 `palette.ts`와 `styles.css`에만 있습니다. `grep -nE "document|window|HTMLElement" src/game/guide.ts src/game/starterPath.ts src/render/tagStack.ts` 출력이 없습니다. 새 브라우저 테스트 2개의 제한 시간 합이 45초 이하이고, README에 첫 판 안내와 3분을 재는 방법이 있습니다.
+- [ ] GD-11 지킨 것: `git diff --quiet aa9fa56 -- src/sim src/input/Input.ts src/core tests/sim tests/fixtures package.json package-lock.json`의 종료 코드가 0입니다. 코드 파일의 주석은 맨 위 한 줄뿐이고, 부품·목표 id로 분기하지 않고, 새 색은 `palette.ts`와 `styles.css`에만 있습니다. `grep -nE "document|window|HTMLElement" src/game/guide.ts src/game/starterPath.ts src/render/tagStack.ts` 출력이 없습니다. 새 브라우저 테스트 2개의 제한 시간 합이 45초 이하이고, README에 첫 판 안내와 3분을 재는 방법이 있습니다.
 
 ## 자동 테스트 계획
 | 실행 | 테스트 | 확인하는 것 |
@@ -100,7 +100,7 @@
 | `test:play` | 기존 `PT-9~PT-12`에 줄만 더함: 카드에서 돌아온 뒤의 첫 빌드, 요약, 새 판의 첫 빌드 | GD-7 |
 
 ## 변경 예상 파일
-- **코드**: 새 `src/game/guide.ts`, `src/game/starterPath.ts`, `src/render/tagStack.ts`. 고침 `src/game/{Game,build,party}.ts`, `src/input/devices.ts`(키 이름만), `src/render/{Stage,clipOverlay,meshes,palette}.ts`, `src/ui/Screens.ts`, `src/styles.css`, `src/vite-env.d.ts`
+- **코드**: 새 `src/game/guide.ts`, `src/game/starterPath.ts`, `src/render/tagStack.ts`. 고침 `src/game/{Game,build,party}.ts`, `src/input/devices.ts`(키 이름만), `src/render/{Stage,clipOverlay}.ts`, `src/ui/Screens.ts`, `src/styles.css`, `src/vite-env.d.ts`
 - **테스트·문서**: 새 단위 테스트 3개, `tests/play.spec.ts`. `README.md`, `m2-party.md` 맨 위의 한 줄, `m2-plan.md`, `m2-progress.md`
 
 ## 사람이 판단할 것

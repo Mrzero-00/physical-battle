@@ -158,7 +158,7 @@ simulate(R, goal, layout, { nudges? }?);
 ### 8. 진단과 테스트 훅
 더하는 필드는 다음과 같습니다. 기존 필드의 뜻은 그대로이고 새 훅은 없습니다.
 - `run.nudges`: 적용된 기록. `run.lastChance`: 남은 틱(창이 닫혀 있으면 null)
-- `players[i].nudge`: 작동 중에 지금 입김을 누르면 나올 결과(`ok`·`miss`·`far`·`used`·`frozen`·`closed`), 그 밖의 단계에서는 null. `players[i].aim`: 기록될 방향 0~23
+- `players[i].nudge`: 작동 중에 지금 입김을 누르면 나올 결과(`ok`·`miss`·`far`·`used`·`frozen`·`closed`), 그 밖의 단계에서는 null. `players[i].aim`: 기록될 방향 0~23. 지금 입김을 쓸 수 없거나 기기가 모두 끊겼으면 null
 - `resultLock`: 남은 초. `audio`의 `puff`·`stomp`·`clap`·`meow`·`whistle`
 - `players[i].position`은 작동 중에도 서 있는 자리입니다.
 
