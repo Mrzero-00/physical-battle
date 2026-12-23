@@ -265,6 +265,16 @@ export class RunSim {
     return this.entityPosition(this.entities[last.entity]);
   }
 
+  stuckPoint(): Vec3 {
+    let step = this.chain[this.chain.length - 1];
+    const helpable = (e: SimEntity) => e.hasDynamic || e.behavior === 'blower';
+    while (step.cause !== null && !helpable(this.entities[step.entity])) {
+      const { cause } = step;
+      step = this.chain.find((c) => c.entity === cause) ?? this.chain[0];
+    }
+    return this.entityPosition(this.entities[step.entity]);
+  }
+
   checkNudge(player: number, kind: NudgeKind, xMm: number, zMm: number, rot: number): NudgeResult {
     if (player >= (this.options.players ?? 0)) return 'closed';
     const result = this.judgeNudge({ player, kind, xMm, zMm, rot });
@@ -390,7 +400,6 @@ export class RunSim {
     car.body.setLinvel(rotateYaw(toVec(car.body.linvel()), step), true);
     car.prev = rotateYaw(car.prev, step);
   }
-
 
   private newEntity(fields: Partial<SimEntity> & Pick<SimEntity, 'role' | 'key' | 'kind' | 'label'>): SimEntity {
     const entity: SimEntity = {
