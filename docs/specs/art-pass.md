@@ -176,40 +176,40 @@ art: {
 
 새 테스트의 이름이나 expect 메시지에는 AP 번호를 넣습니다. 수치는 시작값입니다(확인 필요 1).
 
-- [ ] AP-1 하네스 4개(build, verify:visual, test:sim, test:play)가 모두 통과하고 console error·pageerror가 0입니다. M1 기존 검사가 그대로 통과합니다. `artifacts/m1/` 11장과 `artifacts/art/`의 `canvas-build`, `faces`, `poses`, `cheer`, `slump` 5장이 생깁니다.
-- [ ] AP-2 시뮬레이션이 바뀌지 않았습니다.
+- [x] AP-1 하네스 4개(build, verify:visual, test:sim, test:play)가 모두 통과하고 console error·pageerror가 0입니다. M1 기존 검사가 그대로 통과합니다. `artifacts/m1/` 11장과 `artifacts/art/`의 `canvas-build`, `faces`, `poses`, `cheer`, `slump` 5장이 생깁니다.
+- [x] AP-2 시뮬레이션이 바뀌지 않았습니다.
   - `git diff --quiet 09e60c2 -- src/sim tests/sim tests/fixtures/m1-solutions.ts` 종료 코드 0
   - `git status --porcelain -- src/sim tests/sim` 출력 없음
   - test:sim의 AC-5·7·9와 play의 AC-24 통과
   - 다음 출력 없음: `grep -rnE "\.(setTranslation|setRotation|setLinvel|setAngvel|applyImpulse|applyTorqueImpulse|addForce|addTorque|wakeUp)\(" src --include="*.ts" | grep -v "^src/sim/"`
-- [ ] AP-3 기준선을 렌더 변경 전에 측정했습니다. `tests/fixtures/art-baseline.json`에 `"commit": "09e60c2"`, 지표 5개, `titleLumaMean`이 있고, 이 파일을 추가한 커밋의 `git show --stat`에 `src/` 변경이 없습니다.
-- [ ] AP-4 장면이 밝고 선명합니다(visual). `ART_METRICS {...}` 로그와 `artifacts/art/canvas-build.png`가 있고,
+- [x] AP-3 기준선을 렌더 변경 전에 측정했습니다. `tests/fixtures/art-baseline.json`에 `"commit": "09e60c2"`, 지표 5개, `titleLumaMean`이 있고, 이 파일을 추가한 커밋의 `git show --stat`에 `src/` 변경이 없습니다.
+- [x] AP-4 장면이 밝고 선명합니다(visual). `ART_METRICS {...}` 로그와 `artifacts/art/canvas-build.png`가 있고,
   - canvasLumaMean ≥ 170, canvasLumaP5 ≥ 80
   - roomSatMean ≥ 기준선 + 0.08, roomVividShare ≥ 기준선 + 0.10, roomLumaMean ≥ 기준선 − 5
-- [ ] AP-5 색의 출처가 하나입니다. 다음 세 명령의 출력이 비어 있습니다.
+- [x] AP-5 색의 출처가 하나입니다. 다음 세 명령의 출력이 비어 있습니다.
   - `grep -rnE "#[0-9a-fA-F]{3}\b|#[0-9a-fA-F]{6}\b|0x[0-9a-fA-F]{6}\b" src --include="*.ts" | grep -vE "^src/(sim/|render/palette\.ts)"`
   - `grep -rnE "\b(def|e|f|fx|tvDef)\.color\b" src/render src/game src/ui`
   - `grep -rniE "2b2233|6b5a7a|rgba\(30, ?22, ?38" src index.html`
   - CSS 변수 `--bg`, `--p1`, `--p2`가 `art.background`, 팔레트 P1색, P2색과 같습니다(테스트).
-- [ ] AP-6 팔레트가 1절 조건표를 모두 충족합니다(`tests/render`).
-- [ ] AP-7 형태가 둥급니다. `grep -rn "new THREE.BoxGeometry(" src/render` 출력 없음. 부품 11종·포즈 2종·가구 항목·미끄럼틀의 몸체 메시마다 서로 다른 법선 방향(소수 첫째 자리 반올림)이 20개 이상(단위 테스트).
-- [ ] AP-8 보이는 모양이 충돌 모양과 같습니다(`tests/render`, 3절 수치).
+- [x] AP-6 팔레트가 1절 조건표를 모두 충족합니다(`tests/render`).
+- [x] AP-7 형태가 둥급니다. `grep -rn "new THREE.BoxGeometry(" src/render` 출력 없음. 부품 11종·포즈 2종·가구 항목·미끄럼틀의 몸체 메시마다 서로 다른 법선 방향(소수 첫째 자리 반올림)이 20개 이상(단위 테스트).
+- [x] AP-8 보이는 모양이 충돌 모양과 같습니다(`tests/render`, 3절 수치).
   - (a) 부품 11종·포즈 2종 각 바디: 몸체 경계 면마다 ±0.02, 장식 포함 초과 폭 ≤ 0.06(선풍기는 스위치 센서 상자를 충돌 경계에 포함)
   - (b) 경사로·경사 몸·미끄럼틀: 길이 25·50·75% × 폭 −W/2·0·+W/2(가장자리는 안쪽 0.01)에서 아래로 쏜 광선 높이가 충돌 경사면 ±0.03
   - (c) `surface: true` 가구: 윗면 중심과 가장자리 25% 안쪽 네 점의 광선 높이가 윗면 −0.02~+0.01 (그 항목 메시만)
   - (d) 가구 그룹: y 0.15에서 네 방향 바깥에서 중심으로 쏜 수평 광선의 첫 교점이 충돌 면 ±0.06 (그 그룹 메시만)
   - (e) 할아버지·촛불 전체 경계가 충돌 경계 +0.2 안
   - (f) 방 메시 전체 경계가 `ROOM_POINTS` 경계 +0.05 안
-- [ ] AP-9 캐릭터와 포즈의 구성(단위 테스트 + 이미지)
+- [x] AP-9 캐릭터와 포즈의 구성(단위 테스트 + 이미지)
   - `characterGroup`: 이름 붙은 노드 11개, 높이 0.95~1.15, body 폭 ≤ 0.60, 팔 포함 ≤ 0.75, 흰자 반지름 ≥ 0.07, 눈동자/흰자 비 0.4~0.6, body 색 = 팔레트 플레이어색, cheek 색 = 팔레트 볼터치색
   - 두 포즈의 `bodyGroup`에 얼굴 노드 6개. `artifacts/art/poses.png`에서 포즈가 얼굴 있는 캐릭터로 보임(이미지 확인)
-- [ ] AP-10 캐릭터가 움직입니다(진단 표본).
+- [x] AP-10 캐릭터가 움직입니다(진단 표본).
   - 걷기(build에서 D 1초, 50 ms 표본): P1 mood walk, squash 최대−최소 ≥ 0.06, lift 최대 ≥ 0.04, 0.4초 뒤부터 faceMove ≥ 0.9
   - 멈춤: 키를 뗀 직후와 1.5초 뒤 mood idle, 1.5초 뒤 faceCamera ≥ 0.7, 두 시점의 ghost gx·gz 같음
   - 깜빡임: build 8초 뒤 보이는 캐릭터마다 blinks ≥ 1
   - 줄인 움직임(visual): 1초 걷는 동안 squash 1, lift 0, blinks 증가 없음
   - `artifacts/art/faces.png`(멈춘 지 1.5초 뒤 머리 주변)에서 눈과 볼이 보임(이미지 확인)
-- [ ] AP-11 상황 반응(play)
+- [x] AP-11 상황 반응(play)
   - 작동 중 tick > 20인 표본에서 보이는 구경 캐릭터 mood watch
   - 첫 성공(촛불 ★3 해법, P1 기둥)의 result: characters[0] frozen·cheer, characters[1] cheer이고 1초 동안 lift 최대 ≥ 0.15
   - 실패 result: 보이는 캐릭터 mood slump, squash ≤ 0.92
@@ -217,28 +217,28 @@ art: {
   - 두 result 모두 카메라가 멈춘 뒤 `camera.roomBounds`가 화면 안이고, 오른쪽 끝이 `.result-card` 왼쪽 끝보다 왼쪽임
   - 다음 goal·repair에서 mood가 idle 또는 walk
   - `cheer.png`·`slump.png`와 `07-result-success`·`10-result-fail`에서 반응이 보임(이미지 확인)
-- [ ] AP-12 소품 상태
+- [x] AP-12 소품 상태
   - 단위: 할아버지 깨움 → eyesClosed/eyesOpen 전환, 촛불 끔 → flame 숨김, TV 켬 → screenOn 표시, 선풍기에 blades 노드
   - play: build 중 art.props = sleep·lit·off, 각 목표 성공 result에서 candle out / grandpa awake / tv on, 다음 목표 build에서 초기화
-- [ ] AP-13 연출
+- [x] AP-13 연출
   - play: 첫 성공 뒤 confettiBursts ≥ 1이고 07 촬영 시점 active > 0, 촛불 작동 뒤 dustPuffs ≥ 1, 다음 목표의 goal·build에서 active 0
   - 단위: InstancedMesh 2개, 상한 160·64, 넘치게 터뜨려도 active ≤ capacity, 줄인 움직임이면 active 0
   - `grep -rn "Math.random" src` 출력 없음. `07-result-success`에서 색종이가 보임(이미지 확인)
-- [ ] AP-14 성능 예산
+- [x] AP-14 성능 예산
   - play: 모든 작동의 표본(tick > 20, 성공 직후, result 직후)에서 calls 최대 ≤ 300
   - visual 스트레스: `tests/fixtures/art-stress.ts`(촛불 목표 예산 15개 + 2인 몸 2개, loadLayout ok), 작동 1.5초 100 ms 표본에서 calls ≤ 280, triangles ≤ 750,000, 로그 `ART_STRESS calls=<최대> triangles=<최대>`
   - visual 지오메트리: build에서 놓기·집기를 한 번 한 뒤를 기준으로, 이동하며 놓기·집기 10회 후 `renderer.geometries` 증가 ≤ 3
-- [ ] AP-15 UI 밝은 테마
+- [x] AP-15 UI 밝은 테마
   - titleLumaMean ≥ 180
   - 결과 제목 계산 색: 성공 `--ok`, 실패 `--danger`, 서로 다름
   - WCAG 대비 ≥ 4.5: `.controls td`, `.timer-box strong`, `.player-card .part`, `#screen-result .reason`, `.summary-table td`. ≥ 3.0: 결과 제목, `.banner`(바탕이 불투명하면 바탕, 아니면 팔레트 배경과 비교)
   - `index.html` theme-color = 팔레트 배경
-- [ ] AP-16 금지된 것을 쓰지 않았습니다(다음 출력 없음).
+- [x] AP-16 금지된 것을 쓰지 않았습니다(다음 출력 없음).
   - `grep -rnE "TextureLoader|CanvasTexture|DataTexture|VideoTexture|CubeTexture|GLTFLoader|OBJLoader|FBXLoader|EffectComposer|OutlinePass|OutlineEffect|MeshToonMaterial|gradientMap|@font-face|url\(" src index.html`
   - `grep -rniE "meccha|chameleon|멧차|카멜레온" src index.html tests`
   - `git diff --name-only --diff-filter=A 09e60c2 | grep -iE "\.(png|jpe?g|gif|webp|svg|glb|gltf|fbx|obj|ttf|otf|woff2?|mp3|wav|ogg)$"`
   - `git diff --quiet 09e60c2 -- package.json package-lock.json` 종료 코드 0
-- [ ] AP-17 주석 규칙: `git diff --name-only 09e60c2 -- src tests vitest.config.ts`의 .ts·.css 파일마다 `grep -nE "//|/\*"`가 1행 타이틀, 문자열 안의 URL·정규식, `src/vite-env.d.ts`의 `/// <reference`만 냅니다. 새 파일과 `src/styles.css` 1행은 타이틀 주석입니다.
+- [x] AP-17 주석 규칙: `git diff --name-only 09e60c2 -- src tests vitest.config.ts`의 .ts·.css 파일마다 `grep -nE "//|/\*"`가 1행 타이틀, 문자열 안의 URL·정규식, `src/vite-env.d.ts`의 `/// <reference`만 냅니다. 새 파일과 `src/styles.css` 1행은 타이틀 주석입니다.
 
 ## 변경 파일
 
