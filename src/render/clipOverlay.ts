@@ -1,6 +1,7 @@
 // 클립 화면 구성 (글자 판의 자리 계산과 그리기, 카메라 맞춤)
 import { GAME_NAME } from '../brand';
 import { CLIP_COLORS, PLAYER_COLORS } from './palette';
+import { TAG_GAP, clampBox, inView, overlaps, stackTags } from './tagStack';
 
 export const CLIP_SIZE = { width: 1280, height: 720 };
 export const CLIP_CARD = { x: 656, y: 60, width: 596, height: 600 };
@@ -9,12 +10,10 @@ const FREE = { x: 60, y: 130 };
 const ZOOM = { min: 1, max: 1.9 };
 const FONT = "'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif";
 const EDGE = 28;
-const NEAR_EDGE = 8;
-const STACK_GAP = 8;
 const PLATE_TALL = 1.3;
 const CALL_SIZE = 64;
 const CALLS_IN_ROW = 2;
-const CALL_ROW = CALL_SIZE * PLATE_TALL + STACK_GAP;
+const CALL_ROW = CALL_SIZE * PLATE_TALL + TAG_GAP;
 const CARD_PAD = 34;
 const LINE = 1.2;
 const BASELINE = 0.36;
@@ -80,34 +79,20 @@ function plateOf(runs: Run[], measure: Measure, fill: string = CLIP_COLORS.plate
 }
 
 function put(plate: Plate, x: number, y: number, right = CLIP_SIZE.width): Plate {
-  const inX = Math.max(NEAR_EDGE, Math.min(right - NEAR_EDGE - plate.width, x));
-  const inY = Math.max(NEAR_EDGE, Math.min(CLIP_SIZE.height - NEAR_EDGE - plate.height, y));
-  return { ...plate, x: inX, y: inY, runs: shift(plate.runs, inX - plate.x, inY - plate.y) };
-}
-
-function onScreen(p: Point | null): p is Point {
-  return p !== null && p.x >= 0 && p.x <= CLIP_SIZE.width && p.y >= 0 && p.y <= CLIP_SIZE.height;
-}
-
-function overlaps(a: Plate, b: Plate): boolean {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const box = clampBox({ x, y, width: plate.width, height: plate.height }, { width: right, height: CLIP_SIZE.height });
+  return { ...plate, ...box, runs: shift(plate.runs, box.x - plate.x, box.y - plate.y) };
 }
 
 function nameTags(heads: ClipView['heads'], measure: Measure): Plate[] {
-  const tags: Plate[] = [];
-  heads.forEach((head, player) => {
-    if (!onScreen(head)) return;
+  const plates = heads.map((head, player) => {
+    if (!head || !inView(head, CLIP_SIZE)) return null;
     const plate = plateOf([{ text: `P${player + 1}`, size: 36, color: CLIP_COLORS.ink }], measure, CLIP_COLORS.plate, PLAYER_COLORS[player]);
-    let tag = put(plate, head.x - plate.width / 2, head.y - plate.height - STACK_GAP);
-    let up = true;
-    for (let hit = tags.find((t) => overlaps(t, tag)); hit; hit = tags.find((t) => overlaps(t, tag))) {
-      const above = hit.y - STACK_GAP - tag.height;
-      up &&= above >= NEAR_EDGE;
-      tag = put(tag, tag.x, up ? above : hit.y + hit.height + STACK_GAP);
-    }
-    tags.push(tag);
+    return put(plate, head.x - plate.width / 2, head.y - plate.height - TAG_GAP);
   });
-  return tags;
+  return stackTags(plates, CLIP_SIZE).flatMap((box, i) => {
+    const plate = plates[i];
+    return plate && box ? [put(plate, box.x, box.y)] : [];
+  });
 }
 
 function wrap(text: string, size: number, width: number, measure: Measure): string[] {
@@ -156,10 +141,10 @@ function callPlates({ calls, fast }: ClipView, measure: Measure): Plate[] {
     });
   if (fast) rows.push([plate('빨리 감기 »', null)]);
   return rows.flatMap((row, i) => {
-    let x = (CLIP_SIZE.width - row.reduce((sum, p) => sum + p.width, STACK_GAP * (row.length - 1))) / 2;
+    let x = (CLIP_SIZE.width - row.reduce((sum, p) => sum + p.width, TAG_GAP * (row.length - 1))) / 2;
     return row.map((p) => {
-      const placed = put(p, x, CLIP_SIZE.height - EDGE + STACK_GAP - CALL_ROW * (rows.length - i));
-      x += p.width + STACK_GAP;
+      const placed = put(p, x, CLIP_SIZE.height - EDGE + TAG_GAP - CALL_ROW * (rows.length - i));
+      x += p.width + TAG_GAP;
       return placed;
     });
   });
@@ -182,7 +167,7 @@ export function layoutClip(view: ClipView, measure: Measure): Plate[] {
     put(name, EDGE, CLIP_SIZE.height - EDGE - name.height),
     ...callPlates(view, measure),
   ];
-  if (onScreen(view.grandpa)) {
+  if (view.grandpa && inView(view.grandpa, CLIP_SIZE)) {
     const { x, y, awake } = view.grandpa;
     const plate = awake ? plateOf([{ text: '!', size: 44, color: white }], measure, danger) : plateOf([{ text: 'Zzz', size: 44, color: sleep }], measure);
     const sound = put(plate, x - plate.width / 2, y - plate.height / 2);
