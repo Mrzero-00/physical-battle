@@ -86,6 +86,7 @@ const RESULT_MARGIN = 20;
 const HELMET_DROP = 0.17;
 const HELMET_ABOVE_EYES = 0.16;
 const HEAD_RADIUS = 0.32;
+const HEAD_ROOM = 1.5;
 const ROOM_POINTS: Vec3[] = [
   vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.minZ - 0.15),
   vec(ROOM.maxX, ROOM.wallHeight, ROOM.minZ - 0.15),
@@ -443,12 +444,13 @@ export class Stage {
     this.resize();
   }
 
-  frameClip(target: TargetProp, points: Vec3[]): void {
-    const flat = [...TARGET_VIEWS[target], ...points].map((p) => {
+  frameClip(target: TargetProp, focus: Vec3, helpers: Vec3[]): void {
+    const people = helpers.flatMap((p) => [p, vec(p.x, HEAD_ROOM, p.z)]);
+    const flat = [...TARGET_VIEWS[target], focus, ...people].map((p) => {
       const d = new THREE.Vector3(p.x, p.y, p.z).sub(BASE_TARGET);
       return { x: d.dot(SCREEN_RIGHT), y: d.dot(SCREEN_UP) };
     });
-    const { x, y, zoom } = fitClip(flat, this.size().height / this.viewHeight);
+    const { x, y, zoom } = fitClip(flat, this.size().height / this.viewHeight, helpers.length);
     this.clipTarget = BASE_TARGET.clone().addScaledVector(SCREEN_RIGHT, x).addScaledVector(SCREEN_UP, y);
     this.clipZoom = zoom;
   }

@@ -11,7 +11,7 @@ import { GOALS, type GoalDef } from '../sim/data/goals';
 import { PARTS, type PartKind } from '../sim/data/parts';
 import { PROPS } from '../sim/data/room';
 import { budgetKinds, cloneLayout, validateLayout, type Layout, type Rect } from '../sim/layout';
-import { add, vec, yawCos, yawSin, type Vec3 } from '../sim/math';
+import { add, vec, yawCos, yawSin } from '../sim/math';
 import type { NudgeKind, NudgeRecord, NudgeResult } from '../sim/nudge';
 import { loadRapier, type Rapier } from '../sim/rapier';
 import { RunSim, SLOW_MO_TICKS, TICK_RATE, type PropState, type RunOutcome, type SimEvent } from '../sim/run';
@@ -36,7 +36,6 @@ const DUST_STRENGTH = 0.3;
 const JOIN_HOP_SECONDS = 1;
 const BASELINE_TICKS_PER_FRAME = 40;
 const CALL_TICKS = 1.5 * TICK_RATE;
-const HEAD_ROOM = 1.5;
 
 const CLIP_NOTES: Record<ClipProblem, string> = {
   cancelled: '클립 저장을 그만뒀어요',
@@ -410,7 +409,7 @@ export class Game {
     this.enterPhase('clip');
     this.stage.setClipping(true);
     this.stage.setFocus(sim.focusPoint());
-    this.stage.frameClip(this.goal.target, this.clipPoints(sim));
+    this.frameClip(sim);
     this.stage.settleCamera();
     this.clips.open(plan);
   }
@@ -679,7 +678,7 @@ export class Game {
       this.advance(sim, dt, paceAt(clips.plan, sim.tick));
       this.showRun(sim, dt);
       this.setFanSound(this.fanRuns(sim));
-      this.stage.frameClip(this.goal.target, this.clipPoints(sim));
+      this.frameClip(sim);
       if (sim.tick >= clips.plan.to) this.openCard(sim, outcome.success);
     } else if (clips.state === 'card') {
       this.cardLeft -= dt;
@@ -698,9 +697,9 @@ export class Game {
     this.stage.setCameraMode('result');
   }
 
-  private clipPoints(sim: RunSim): Vec3[] {
+  private frameClip(sim: RunSim): void {
     const helpers = (this.outcome?.nudges ?? []).filter((n) => sim.tick >= n.tick - TICK_RATE && sim.tick < n.tick + CALL_TICKS);
-    return [sim.focusPoint(), ...helpers.flatMap(({ xMm, zMm }) => [0, HEAD_ROOM].map((y) => vec(xMm / 1000, y, zMm / 1000)))];
+    this.stage.frameClip(this.goal.target, sim.focusPoint(), helpers.map(({ xMm, zMm }) => vec(xMm / 1000, 0, zMm / 1000)));
   }
 
   private clipView(sim: RunSim, outcome: RunOutcome): ClipView {

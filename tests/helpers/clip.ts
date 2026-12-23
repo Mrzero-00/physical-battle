@@ -1,8 +1,10 @@
-// 클립 테스트 도우미 (녹화 중 진단 모으기, 저장한 파일을 새 페이지에서 열어 길이·그림·소리 확인)
+// 클립 테스트 도우미 (모두 한 프레임에 개입하기, 녹화 중 진단 모으기, 바닥의 한 점이 클립 화면에서 어디인지, 저장한 파일을 새 페이지에서 열어 길이·그림·소리 확인)
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Download, Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import type { ClipDiagnostics } from '../../src/game/clipStudio';
+import { ROOM } from '../../src/sim/data/room';
+import { waitFrames } from './pads';
 
 export interface ClipSample {
   clip: ClipDiagnostics;
@@ -11,6 +13,7 @@ export interface ClipSample {
   calls: number;
   roomRight: number;
   heads: ({ x: number; y: number } | null)[];
+  floor: Record<'left' | 'front' | 'right', { x: number; y: number }>;
 }
 
 export interface ClipFile {
@@ -26,6 +29,21 @@ export interface ClipFile {
 
 const SMALL_WIDTH = 360;
 
+export async function actAtOnce(page: Page, key: string, presses: [pad: number, button: number][]): Promise<void> {
+  for (const type of ['keydown', 'keyup']) {
+    await page.evaluate(
+      ({ type, key, presses }) => {
+        const { __pads: pads } = window as unknown as { __pads: { buttons: { pressed: boolean; value: number }[] }[] };
+        const pressed = type === 'keydown';
+        for (const [pad, button] of presses) pads[pad].buttons[button] = { pressed, value: pressed ? 1 : 0 };
+        window.dispatchEvent(new KeyboardEvent(type, { code: key }));
+      },
+      { type, key, presses },
+    );
+    await waitFrames(page);
+  }
+}
+
 export async function watchClip(page: Page): Promise<ClipSample[]> {
   return page.evaluate(
     () =>
@@ -36,7 +54,7 @@ export async function watchClip(page: Page): Promise<ClipSample[]> {
           if (d?.phase === 'clip') {
             out.push(
               JSON.parse(
-                JSON.stringify({ clip: d.clip, tick: d.run?.tick, success: d.run?.success, calls: d.renderer.calls, roomRight: d.camera.roomBounds.maxX, heads: d.art.characters.map((c) => c.head) }),
+                JSON.stringify({ clip: d.clip, tick: d.run?.tick, success: d.run?.success, calls: d.renderer.calls, roomRight: d.camera.roomBounds.maxX, heads: d.art.characters.map((c) => c.head), floor: d.camera.floor }),
               ),
             );
           } else if (out.length > 0) {
@@ -48,6 +66,12 @@ export async function watchClip(page: Page): Promise<ClipSample[]> {
         step();
       }),
   );
+}
+
+export function onFloor({ floor: { left, front, right } }: ClipSample, { x, z }: { x: number; z: number }): { x: number; y: number } {
+  const [a, b] = [(ROOM.maxX + 0.05 - x) / (ROOM.maxX - ROOM.minX + 0.2), (ROOM.maxZ + 0.05 - z) / (ROOM.maxZ - ROOM.minZ + 0.2)];
+  const mix = (axis: 'x' | 'y') => front[axis] + a * (left[axis] - front[axis]) + b * (right[axis] - front[axis]);
+  return { x: mix('x'), y: mix('y') };
 }
 
 export async function openClip(page: Page, download: Download): Promise<ClipFile> {

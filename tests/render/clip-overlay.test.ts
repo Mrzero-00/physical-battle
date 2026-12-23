@@ -87,14 +87,18 @@ describe('CL-8 작동 부분의 글자', () => {
     expectInside(shown);
   });
 
-  test('개입 문구는 아래 가운데에 번호 순서로 쌓이고, 테두리가 그 사람의 색이다', () => {
-    const calls = layout({ calls: [3, 1, 0, 2].map((player) => ({ player, label: '박수' })) }).filter((p) => p.runs[0].size === 64);
-    expect(calls.map((c) => c.runs[0].text)).toEqual(['P1 박수!', 'P2 박수!', 'P3 박수!', 'P4 박수!']);
-    expect(calls.map((c) => c.border)).toEqual([...PLAYER_COLORS]);
-    calls.forEach((c, i) => {
-      expect(c.x + c.width / 2).toBeCloseTo(CLIP_SIZE.width / 2, 6);
-      if (i > 0) expect(c.y).toBeGreaterThanOrEqual(calls[i - 1].y + calls[i - 1].height);
-    });
+  test('개입 문구는 아래 가운데에 번호 순서로 한 줄에 둘씩 놓이고, 테두리가 그 사람의 색이다', () => {
+    const people = [3, 1, 0, 2];
+    for (const [count, rows] of [[1, [1]], [2, [2]], [3, [2, 1]], [4, [2, 2]]] as const) {
+      const calls = layout({ calls: people.filter((p) => p < count).map((player) => ({ player, label: '박수' })) }).filter((p) => p.runs[0].size === 64);
+      expect(calls.map((c) => c.runs[0].text)).toEqual(['P1 박수!', 'P2 박수!', 'P3 박수!', 'P4 박수!'].slice(0, count));
+      expect(calls.map((c) => c.border)).toEqual(PLAYER_COLORS.slice(0, count));
+      const lines = [...new Set(calls.map((c) => c.y))].map((y) => calls.filter((c) => c.y === y));
+      expect(lines.map((line) => line.length), `${count}명`).toEqual(rows);
+      for (const line of lines) expect((line[0].x + line[line.length - 1].x + line[line.length - 1].width) / 2, '줄마다 가운데').toBeCloseTo(CLIP_SIZE.width / 2, 6);
+      expect(lines.at(-1)?.[0].y, '아래 여백 28').toBeCloseTo(CLIP_SIZE.height - 28 - 64 * 1.3, 6);
+      calls.forEach((a, i) => calls.slice(i + 1).forEach((b) => expect(overlap(a, b), `${a.runs[0].text} ${b.runs[0].text}`).toBe(false)));
+    }
   });
 
   test('모든 판이 화면 안에 있고, 목표·단계·개입·게임 이름 판끼리 겹치지 않는다', () => {
@@ -161,20 +165,20 @@ test('CL-8 별을 뺀 모든 글자의 대비가 4.5 이상이다', () => {
 
 describe('CL-6 카메라 맞춤', () => {
   const PIXELS = 75;
-  const placed = (points: { x: number; y: number }[]) => {
-    const { x, y, zoom } = fitClip(points, PIXELS);
+  const placed = (points: { x: number; y: number }[], calls = 0) => {
+    const { x, y, zoom } = fitClip(points, PIXELS, calls);
     return points.map((p) => ({ x: CLIP_SIZE.width / 2 + (p.x - x) * zoom * PIXELS, y: CLIP_SIZE.height / 2 - (p.y - y) * zoom * PIXELS }));
   };
 
   test('가까운 점들은 1.9배까지만 당기고 가운데에 둔다', () => {
-    expect(fitClip([{ x: 1, y: 2 }], PIXELS)).toEqual({ x: 1, y: 2, zoom: 1.9 });
-    expect(fitClip([{ x: 0, y: 0 }, { x: 1, y: 1 }], PIXELS)).toEqual({ x: 0.5, y: 0.5, zoom: 1.9 });
+    expect(fitClip([{ x: 1, y: 2 }], PIXELS, 0)).toEqual({ x: 1, y: 2, zoom: 1.9 });
+    expect(fitClip([{ x: 0, y: 0 }, { x: 1, y: 1 }], PIXELS, 2)).toEqual({ x: 0.5, y: 0.5, zoom: 1.9 });
   });
 
   test('떨어진 점들은 글자 판을 뺀 영역에 모두 들어오는 가장 큰 배율로 담는다', () => {
     for (const points of [[{ x: -4, y: 0 }, { x: 5, y: 1 }], [{ x: 0, y: -2 }, { x: 1, y: 3 }], [{ x: -3, y: -1 }, { x: 2, y: 3 }, { x: 4, y: 0 }]]) {
       const at = placed(points);
-      const { zoom } = fitClip(points, PIXELS);
+      const { zoom } = fitClip(points, PIXELS, 0);
       expect(zoom).toBeGreaterThan(1);
       expect(zoom).toBeLessThan(1.9);
       for (const p of at) {
@@ -189,6 +193,24 @@ describe('CL-6 카메라 맞춤', () => {
   });
 
   test('방 끝에서 끝까지 떨어져도 1배보다 줄이지 않는다', () => {
-    expect(fitClip([{ x: -9, y: -4 }, { x: 9, y: 4 }], PIXELS)).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(fitClip([{ x: -9, y: -4 }, { x: 9, y: 4 }], PIXELS, 0)).toEqual({ x: 0, y: 0, zoom: 1 });
+  });
+
+  test('몇 명이 함께 개입해도 담은 점이 글자 판에 가리지 않고, 문구가 두 줄이면 그만큼 위로 올린다', () => {
+    const groups = [[{ x: 1, y: 2 }], [{ x: -1, y: 0 }, { x: 1, y: 1.2 }], [{ x: 0, y: -2 }, { x: 0.5, y: 3 }], [{ x: -5, y: 1 }, { x: 0, y: -2 }, { x: 5, y: 2 }]];
+    for (const calls of [0, 1, 2, 3, 4]) {
+      const plates = layout({ calls: Array.from({ length: calls }, (_, player) => ({ player, label: '점프' })) });
+      const room = calls > 2 ? 211 : 130;
+      for (const points of groups) {
+        const at = placed(points, calls);
+        for (const p of at) {
+          expect(plates.filter((b) => overlap(b, { ...b, ...p, width: 0, height: 0 })).map((b) => b.runs[0].text), `${calls}명 ${JSON.stringify(p)}`).toEqual([]);
+          expect(p.y, `${calls}명 위`).toBeGreaterThanOrEqual(130 - 1e-6);
+          expect(p.y, `${calls}명 아래`).toBeLessThanOrEqual(CLIP_SIZE.height - room + 1);
+        }
+        const [top, bottom] = [Math.min(...at.map((p) => p.y)), Math.max(...at.map((p) => p.y))];
+        expect(Math.abs((top + bottom) / 2 - (130 + CLIP_SIZE.height - room) / 2), `${calls}명 빈 곳의 가운데`).toBeLessThan(1);
+      }
+    }
   });
 });

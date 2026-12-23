@@ -11,6 +11,10 @@ const FONT = "'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui,
 const EDGE = 28;
 const NEAR_EDGE = 8;
 const STACK_GAP = 8;
+const PLATE_TALL = 1.3;
+const CALL_SIZE = 64;
+const CALLS_IN_ROW = 2;
+const CALL_ROW = CALL_SIZE * PLATE_TALL + STACK_GAP;
 const CARD_PAD = 34;
 const LINE = 1.2;
 const BASELINE = 0.36;
@@ -69,7 +73,7 @@ function shift(runs: Plate['runs'], dx: number, dy: number): Plate['runs'] {
 function plateOf(runs: Run[], measure: Measure, fill: string = CLIP_COLORS.plate, border: string | null = null): Plate {
   const size = Math.max(...runs.map((r) => r.size));
   const side = size * 0.42;
-  const height = size * 1.3;
+  const height = size * PLATE_TALL;
   const row = rowOf(runs, measure, height / 2 + size * BASELINE);
   const last = row[row.length - 1];
   return { x: 0, y: 0, width: last.x + last.width + side * 2, height, fill, border, runs: shift(row, side, 0) };
@@ -141,6 +145,26 @@ function cardPlate({ stages }: ClipView, card: NonNullable<ClipView['card']>, me
   return { ...CLIP_CARD, fill: CLIP_COLORS.plate, border: null, runs };
 }
 
+function callPlates({ calls, fast }: ClipView, measure: Measure): Plate[] {
+  const plate = (text: string, border: string | null) => plateOf([{ text, size: CALL_SIZE, color: CLIP_COLORS.ink }], measure, CLIP_COLORS.plate, border);
+  const rows: Plate[][] = [];
+  [...calls]
+    .sort((a, b) => a.player - b.player)
+    .forEach(({ player, label }, i) => {
+      if (i % CALLS_IN_ROW === 0) rows.push([]);
+      rows[rows.length - 1].push(plate(`P${player + 1} ${label}!`, PLAYER_COLORS[player]));
+    });
+  if (fast) rows.push([plate('빨리 감기 »', null)]);
+  return rows.flatMap((row, i) => {
+    let x = (CLIP_SIZE.width - row.reduce((sum, p) => sum + p.width, STACK_GAP * (row.length - 1))) / 2;
+    return row.map((p) => {
+      const placed = put(p, x, CLIP_SIZE.height - EDGE + STACK_GAP - CALL_ROW * (rows.length - i));
+      x += p.width + STACK_GAP;
+      return placed;
+    });
+  });
+}
+
 export function layoutClip(view: ClipView, measure: Measure): Plate[] {
   const { plate: white, ink, muted, danger, sleep } = CLIP_COLORS;
   if (view.card) {
@@ -152,18 +176,11 @@ export function layoutClip(view: ClipView, measure: Measure): Plate[] {
   const goal = plateOf([{ text: `목표: ${view.goal}`, size: 48, color: ink }], measure);
   const count = plateOf([{ text: '연쇄', size: 44, color: muted }, { text: String(view.stages), size: 72, color: ink }, { text: '단계', size: 44, color: muted }], measure);
   const name = plateOf([{ text: GAME_NAME, size: 44, color: ink }], measure);
-  const calls = [...view.calls]
-    .sort((a, b) => a.player - b.player)
-    .map(({ player, label }) => plateOf([{ text: `P${player + 1} ${label}!`, size: 64, color: ink }], measure, white, PLAYER_COLORS[player]));
-  if (view.fast) calls.push(plateOf([{ text: '빨리 감기 »', size: 64, color: ink }], measure));
   const plates = [
     put(goal, EDGE, EDGE),
     put(count, CLIP_SIZE.width - EDGE - count.width, EDGE),
     put(name, EDGE, CLIP_SIZE.height - EDGE - name.height),
-    ...calls.map((call, i) => {
-      const below = calls.length - i;
-      return put(call, (CLIP_SIZE.width - call.width) / 2, CLIP_SIZE.height - EDGE - call.height * below - STACK_GAP * (below - 1));
-    }),
+    ...callPlates(view, measure),
   ];
   if (onScreen(view.grandpa)) {
     const { x, y, awake } = view.grandpa;
@@ -174,12 +191,14 @@ export function layoutClip(view: ClipView, measure: Measure): Plate[] {
   return [...nameTags(view.heads, measure), ...plates];
 }
 
-export function fitClip(points: Point[], pixels: number): Point & { zoom: number } {
+export function fitClip(points: Point[], pixels: number, calls: number): Point & { zoom: number } {
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
   const [left, right, low, high] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const fit = Math.min((CLIP_SIZE.width - FREE.x * 2) / (right - left), (CLIP_SIZE.height - FREE.y * 2) / (high - low)) / pixels;
-  return { x: (left + right) / 2, y: (low + high) / 2, zoom: Math.max(ZOOM.min, Math.min(ZOOM.max, fit)) };
+  const below = Math.max(FREE.y, EDGE + CALL_ROW * Math.ceil(calls / CALLS_IN_ROW));
+  const fit = Math.min((CLIP_SIZE.width - FREE.x * 2) / (right - left), (CLIP_SIZE.height - FREE.y - below) / (high - low)) / pixels;
+  const zoom = Math.max(ZOOM.min, Math.min(ZOOM.max, fit));
+  return { x: (left + right) / 2, y: (low + high) / 2 - (below - FREE.y) / 2 / (pixels * zoom), zoom };
 }
 
 function fontOf(size: number): string {

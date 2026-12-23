@@ -10,7 +10,7 @@ import { simulate, type RunOutcome } from '../src/sim/run';
 import { M1_SOLUTIONS } from './fixtures/m1-solutions';
 import { RESCUES } from './fixtures/m2-rescues';
 import { FOUR_BODIES } from './fixtures/party-layouts';
-import { changedShare, colorsIn, openClip, watchClip, type ClipSample } from './helpers/clip';
+import { actAtOnce, changedShare, colorsIn, onFloor, openClip, watchClip, type ClipSample } from './helpers/clip';
 import { closeup, collectErrors, diag, enterBuild, hold, joinParty, loadLayout, openGame, recordRuns, runLog, sampleDiag, settleCamera, waitPhase, type Diag } from './helpers/game';
 import { installPads, setPad, tapPad, tapTogether, waitFrames, walkPad } from './helpers/pads';
 import { colorHex, contrastOf, cssColor } from './helpers/ui-contrast';
@@ -218,11 +218,9 @@ function expectSameRun(d: Diag, node: RunOutcome, message: string): void {
   expect(d.run, message).toMatchObject({ hash: node.hash, tick: node.endTick, stages: node.stages, success: node.success, nudges: node.nudges });
 }
 
-function expectUncovered(sample: ClipSample, point: { x: number; y: number } | null, message: string): void {
-  if (!point) throw new Error(message);
-  expect(point.x >= 0 && point.x <= 1280 && point.y >= 0 && point.y <= 720, `${message}: 화면 안 ${JSON.stringify(point)}`).toBe(true);
-  const under = sample.clip.texts.filter((t) => t.size > 36 && point.x > t.x - 24 && point.x < t.x + t.width + 24 && point.y > t.y - 12 && point.y < t.y + t.height + 12);
-  expect(under.map((t) => t.text), `${message}: 글자 판에 가리지 않음`).toEqual([]);
+function hiddenBy(sample: ClipSample, point: { x: number; y: number } | null): string[] {
+  if (!point || point.x < 0 || point.x > 1280 || point.y < 0 || point.y > 720) return ['화면 밖'];
+  return sample.clip.texts.filter((t) => t.size > 36 && point.x > t.x - 24 && point.x < t.x + t.width + 24 && point.y > t.y - 12 && point.y < t.y + t.height + 12).map((t) => t.text);
 }
 
 test.setTimeout(300_000);
@@ -1037,14 +1035,14 @@ test('IV-12·IV-13 마지막 기회를 그만두고, 모두 굳으면 건너뛰�
   expect(errors).toEqual([]);
 });
 
-test('CL-4~CL-9·CL-12 살린 작동을 클립으로 저장하면 누가 무엇을 해서 어떻게 끝났는지 영상에 담긴다', async ({ page }) => {
+test('CL-4~CL-9·CL-12 네 명이 한꺼번에 살린 작동을 클립으로 저장하면 누가 무엇을 해서 어떻게 끝났는지 영상에 담긴다', async ({ page }) => {
   test.setTimeout(30_000);
   const errors = collectErrors(page);
   const requests: string[] = [];
   page.on('request', (r) => requests.push(r.url()));
   await installPads(page);
   await openGame(page);
-  await joinParty(page, ['kb-left', 'pad0']);
+  await joinParty(page, ['kb-left', 'pad0', 'pad1', 'pad2']);
   await page.keyboard.press('Space');
   await waitPhase(page, 'goal');
   await page.keyboard.press('Space');
@@ -1052,13 +1050,14 @@ test('CL-4~CL-9·CL-12 살린 작동을 클립으로 저장하면 누가 무엇�
   await skipGoals(page, 2);
   await startRun(page, rescue('stomp'), 8);
   const opened = await waitLastChance(page);
-  await walkPad(page, 0, 1, [[-2.2, 3.4], [-3.47, 1.79]]);
-  await tapPad(page, 0, 'y');
+  await Promise.all([walkKeys(page, 0, [[-3.2, 2.6]]), walkPad(page, 0, 1, [[-3.47, 1.79]]), walkPad(page, 1, 2, [[-2.7, 2.2]]), walkPad(page, 2, 3, [[-2.6, 1.3]])]);
+  await actAtOnce(page, 'KeyF', [[0, 3], [1, 0], [2, 0]]);
   await setSpeed(page, 8);
   await waitPhase(page, 'result');
   const saved = await diag(page);
-  expect(saved.run, '점프로 살린 작동').toMatchObject({ success: true, nudges: [{ player: 1, kind: 'stomp', tick: opened.run?.tick }] });
-  await expect(page.locator('.help-line')).toHaveText('P2의 점프가 살렸어요!');
+  const together = ['puff', 'stomp', 'puff', 'puff'].map((kind, player) => ({ player, kind, tick: opened.run?.tick }));
+  expect(saved.run, '넷이 한 틱에 개입해 살린 작동').toMatchObject({ success: true, nudges: together });
+  await expect(page.locator('.help-line')).toHaveText('P4의 입김이 살렸어요!');
   await setSpeed(page, 1);
 
   const button = page.locator('#screen-result [data-act="clip"]');
@@ -1084,13 +1083,18 @@ test('CL-4~CL-9·CL-12 살린 작동을 클립으로 저장하면 누가 무엇�
   else expect(file.bytes.toString('hex', 0, 4), 'CL-5 webm 머리').toBe('1a45dfa3');
 
   const says = (s: ClipSample, text: string) => s.clip.texts.some((t) => t.text === text);
-  const helping = samples.filter((s) => says(s, 'P2 점프!'));
+  const helping = samples.filter((s) => ['P1 입김!', 'P2 점프!', 'P3 입김!', 'P4 입김!'].every((text) => says(s, text)));
   const winning = samples.find((s) => s.success) as ClipSample;
   const ending = samples.filter((s) => s.clip.state === 'card' && says(s, '성공!'));
   expect([helping.length, ending.length].every((n) => n > 60), 'CL-8 개입 문구와 카드가 1초 넘게 보임').toBe(true);
-  expect(ending.at(-1)?.clip.texts.map((t) => t.text), 'CL-8 카드').toEqual(expect.arrayContaining(['성공!', 'P2의 점프가 살렸어요!', '연쇄 2단계', '인간 장치']));
-  expectUncovered(helping[10], helping[10].heads[1], 'CL-6 개입한 P2의 머리');
-  expectUncovered(winning, winning.clip.target, 'CL-6 성공한 순간의 TV');
+  expect(ending.at(-1)?.clip.texts.map((t) => t.text), 'CL-8 카드').toEqual(expect.arrayContaining(['성공!', 'P4의 입김이 살렸어요!', '연쇄 2단계', '인간 장치']));
+  const hidden = helping.flatMap((s) => {
+    const callTop = Math.min(...s.clip.texts.filter((t) => t.size === 64).map((t) => t.y));
+    return s.heads.flatMap((head, i) => [...hiddenBy(s, head).map((by) => `P${i + 1} 머리: ${by}`), ...(onFloor(s, saved.players[i].position).y < callTop ? [] : [`P${i + 1} 발`])]);
+  });
+  expect([...new Set(hidden)], 'CL-6 개입한 네 명이 글자 판에 가리지 않음').toEqual([]);
+  const won = samples.filter((s) => s.success && s.clip.state === 'run');
+  expect([...new Set(won.flatMap((s) => hiddenBy(s, s.clip.target)))], 'CL-6 성공한 순간부터 TV가 글자 판에 가리지 않음').toEqual([]);
   const [start, end] = planClip(node).fast ?? [0, 0];
   const rushed = samples.filter((s) => says(s, '빨리 감기 »'));
   expect(end - start, '오래 기다린 배치').toBeGreaterThan(400);
@@ -1101,7 +1105,7 @@ test('CL-4~CL-9·CL-12 살린 작동을 클립으로 저장하면 누가 무엇�
   expect(Math.abs(after.clip.seconds - after.clip.planned), 'CL-5 계획한 길이').toBeLessThanOrEqual(0.7);
   expect(ending.at(-1)?.roomRight ?? 0, 'CL-6 방이 카드 왼쪽에 들어옴').toBeLessThan(656);
   expect(Math.max(...samples.map((s) => s.calls)), 'CL-6 그리기').toBeLessThanOrEqual(300);
-  for (const t of samples.flatMap((s) => s.clip.texts)) expect(t.x >= 0 && t.y >= 0 && t.x + t.width <= 1280 && t.y + t.height <= 720, `CL-8 화면 안 ${JSON.stringify(t)}`).toBe(true);
+  expect(samples.flatMap((s) => s.clip.texts).filter((t) => t.x < 0 || t.y < 0 || t.x + t.width > 1280 || t.y + t.height > 720), 'CL-8 화면 밖으로 나간 글자').toEqual([]);
 
   const cardAt = ending[0].clip.seconds;
   const help = await file.picture(helping[3].clip.seconds, `${PARTY}/clip-nudge`);
