@@ -1,28 +1,31 @@
-// 게임 본체 (참가·단계 흐름·빌드·작동·개입·리플레이·세션·진단·테스트 훅)
+// 게임 본체 (참가·단계 흐름·빌드·작동·개입·리플레이·클립·세션·진단·테스트 훅)
 import { Sfx } from '../audio/Sfx';
 import { Loop } from '../core/Loop';
 import { DEVICES, DEVICE_ORDER, keyNames, type DeviceId } from '../input/devices';
 import { Input } from '../input/Input';
 import { ACT_SECONDS, type Mood } from '../render/character';
+import type { ClipView } from '../render/clipOverlay';
 import { PLAYER_COLORS } from '../render/palette';
 import { Stage, type CameraMode, type CharacterView } from '../render/Stage';
 import { GOALS, type GoalDef } from '../sim/data/goals';
 import { PARTS, type PartKind } from '../sim/data/parts';
 import { PROPS } from '../sim/data/room';
 import { budgetKinds, cloneLayout, validateLayout, type Layout, type Rect } from '../sim/layout';
-import { add, vec, yawCos, yawSin } from '../sim/math';
+import { add, vec, yawCos, yawSin, type Vec3 } from '../sim/math';
 import type { NudgeKind, NudgeRecord, NudgeResult } from '../sim/nudge';
 import { loadRapier, type Rapier } from '../sim/rapier';
 import { RunSim, SLOW_MO_TICKS, TICK_RATE, type PropState, type RunOutcome, type SimEvent } from '../sim/run';
-import { Screens, type HelperView, type NameTag, type PlayerPanel, type ScreenName } from '../ui/Screens';
+import { NUDGES, Screens, helpLine, reasonLine, type HelperView, type NameTag, type PlayerPanel, type ScreenName } from '../ui/Screens';
 import { BuildState } from './build';
 import { faceToward, facingRot, facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
+import { CARD_SECONDS, SLOW_MO_RATE, planClip } from './clipPlan';
+import { ClipStudio, type ClipProblem } from './clipStudio';
 import { MAX_PLAYERS, keepLastUsed, quickRoster, rosterDevices, slotConnected, takeOver, updateLobby, type Slot } from './party';
 import { ResultKeys } from './resultKeys';
 import { Session } from './session';
 import { SPECTATOR_HOMES, TITLE_SPOTS, spectatorSpots } from './spectators';
 
-export type Phase = 'title' | 'goal' | 'build' | 'repair' | 'action' | 'result' | 'replay' | 'summary';
+export type Phase = 'title' | 'goal' | 'build' | 'repair' | 'action' | 'result' | 'replay' | 'clip' | 'summary';
 
 const GOAL_CARD_SECONDS = 5;
 const HOLD_TO_RUN = 0.6;
@@ -31,6 +34,16 @@ const DT = 1 / TICK_RATE;
 const DUST_STRENGTH = 0.3;
 const JOIN_HOP_SECONDS = 1;
 const BASELINE_TICKS_PER_FRAME = 40;
+const CALL_TICKS = 1.5 * TICK_RATE;
+const HEAD_ROOM = 1.5;
+
+const CLIP_NOTES: Record<ClipProblem, string> = {
+  cancelled: '클립 저장을 그만뒀어요',
+  hidden: '화면이 멈춰서 저장하지 못했어요',
+  slow: '컴퓨터가 느려서 저장하지 못했어요',
+  recorder: '저장하지 못했어요. 다시 누르면 다른 형식으로 해 볼게요',
+  mismatch: '다시 돌린 작동이 달라서 저장하지 않았어요',
+};
 
 const SCREEN_FOR: Record<Phase, ScreenName> = {
   title: 'title',
@@ -40,6 +53,7 @@ const SCREEN_FOR: Record<Phase, ScreenName> = {
   action: 'action',
   result: 'result',
   replay: 'action',
+  clip: 'clip',
   summary: 'summary',
 };
 
@@ -51,6 +65,7 @@ const CAMERA_FOR: Record<Phase, CameraMode> = {
   action: 'action',
   result: 'result',
   replay: 'follow',
+  clip: 'clip',
   summary: 'overview',
 };
 
@@ -72,6 +87,7 @@ export class Game {
   private readonly screens: Screens;
   private readonly input = new Input();
   private readonly sfx = new Sfx();
+  private readonly clips: ClipStudio;
   private readonly loop: Loop;
   private R: Rapier | null = null;
   private simError: string | null = null;
@@ -106,6 +122,8 @@ export class Game {
   private lastSeconds = 0;
   private hasCat = false;
   private readonly resultKeys = new ResultKeys(() => this.input.resetHeld());
+  private cardLeft = 0;
+  private clipNote = '';
   private replayState = { active: false, hash: null as string | null, matches: null as boolean | null };
   private bannerTime = 0;
   private frame = 0;
@@ -129,6 +147,11 @@ export class Game {
     this.screens.onContinue = () => this.resultContinue();
     this.screens.onReplay = () => this.startReplay();
     this.screens.onSkip = () => this.skipGoal();
+    this.screens.onClip = () => this.startClip();
+    this.screens.onClipStop = () => this.stopClip();
+    const clipCanvas = root.querySelector<HTMLCanvasElement>('#clip-canvas');
+    if (!clipCanvas) throw new Error('Missing #clip-canvas');
+    this.clips = new ClipStudio(clipCanvas, canvas, this.sfx);
     this.loop = new Loop(
       (dt) => this.update(dt),
       () => this.render(),
@@ -136,6 +159,7 @@ export class Game {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.unlockAudio);
     window.addEventListener('pointerdown', this.unlockAudio);
+    document.addEventListener('visibilitychange', this.onVisibility);
     this.stage.setGoal(this.goal);
     this.screens.setLoading('물리 엔진 불러오는 중…');
     loadRapier()
@@ -163,12 +187,16 @@ export class Game {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.unlockAudio);
     window.removeEventListener('pointerdown', this.unlockAudio);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     delete window.__THREE_GAME_DIAGNOSTICS__;
     delete window.__THREE_GAME_TEST_HOOKS__;
   }
 
   private readonly onResize = () => this.stage.resize();
   private readonly unlockAudio = () => this.sfx.unlock();
+  private readonly onVisibility = () => {
+    if (document.hidden && this.clips.state !== 'file') this.endClip('hidden');
+  };
   private readonly isConnected = (device: DeviceId) => this.input.connected(device);
 
   private enterPhase(phase: Phase): void {
@@ -251,6 +279,7 @@ export class Game {
     this.slowMoShown = false;
     this.outcome = null;
     this.replayState = { active: false, hash: null, matches: null };
+    this.clipNote = '';
     this.session.current.runs += 1;
     this.bannerTime = 1.4;
     this.screens.clearPopups();
@@ -277,10 +306,7 @@ export class Game {
     const sim = this.sim;
     if (!sim?.outcome) return;
     const outcome = sim.outcome;
-    this.stage.syncRun(sim, 0);
-    this.props = { ...sim.props };
-    this.stage.setProps(this.props, skipped);
-    this.setFanSound(false);
+    this.settleRun(sim, skipped);
     if (replay) {
       this.characters = this.lastStands.map((c) => ({ ...c }));
       this.replayState = { active: false, hash: outcome.hash, matches: outcome.hash === this.outcome?.hash };
@@ -304,7 +330,17 @@ export class Game {
         this.sfx.fail();
       }
     }
-    const shown = this.outcome ?? outcome;
+    this.openResult(this.outcome ?? outcome);
+  }
+
+  private settleRun(sim: RunSim, quiet: boolean): void {
+    this.stage.syncRun(sim, 0);
+    this.props = { ...sim.props };
+    this.stage.setProps(this.props, quiet);
+    this.setFanSound(false);
+  }
+
+  private openResult(shown: RunOutcome): void {
     this.stage.setBreakMarker(shown.success || !shown.breakPoint ? null : shown.breakPoint.position);
     this.disposeSim();
     this.renderResult();
@@ -336,24 +372,68 @@ export class Game {
       help: this.help,
       goal: this.goal,
       last: this.session.goalIndex >= GOALS.length - 1,
+      canClip: this.clips.format !== null,
+      clipNote: this.clipNote,
     });
   }
 
-  private startReplay(): void {
-    if (this.phase !== 'result' || !this.R || !this.preRunLayout) return;
+  private rerun(from = 0): RunSim | null {
+    if (this.phase !== 'result' || !this.R || !this.preRunLayout) return null;
     const nudges = this.outcome?.nudges ?? [];
     this.disposeSim();
     this.takeStands(nudges);
-    this.sim = new RunSim(this.R, this.goal, cloneLayout(this.preRunLayout), { nudges });
+    const sim = new RunSim(this.R, this.goal, cloneLayout(this.preRunLayout), { nudges });
+    while (sim.tick < from) sim.step();
+    this.sim = sim;
     this.stage.setBreakMarker(null);
-    this.stage.startRun(this.sim);
-    this.clearProps();
-    this.stage.setProps(this.props);
+    this.stage.startRun(sim);
+    this.props = { ...sim.props };
+    this.stage.setProps(this.props, true);
     this.acc = 0;
     this.slowUntil = null;
-    this.replayState = { active: true, hash: null, matches: null };
     this.screens.clearPopups();
+    return sim;
+  }
+
+  private startReplay(): void {
+    if (!this.rerun()) return;
+    this.replayState = { active: true, hash: null, matches: null };
     this.enterPhase('replay');
+  }
+
+  private startClip(): void {
+    if (!this.outcome || !this.clips.format) return;
+    const plan = planClip(this.outcome);
+    const sim = this.rerun(plan.from);
+    if (!sim) return;
+    this.enterPhase('clip');
+    this.stage.setClipping(true);
+    this.stage.setFocus(sim.focusPoint());
+    this.stage.frameClip(this.goal.target, this.clipPoints(sim));
+    this.stage.settleCamera();
+    this.clips.open(plan);
+  }
+
+  private stopClip(): void {
+    if (this.clips.state !== 'file') this.endClip('cancelled');
+  }
+
+  private endClip(problem: ClipProblem | null): void {
+    const { sim, outcome, clips } = this;
+    if (this.phase !== 'clip' || !sim || !outcome) return;
+    while (!sim.finished) sim.step();
+    const hash = sim.outcome?.hash ?? '';
+    const same = clips.compare(hash, outcome.hash);
+    if (!same) console.error('클립 해시 불일치', hash, outcome.hash);
+    const end = problem ?? (same ? null : 'mismatch');
+    if (!end) clips.save(this.goal.title, outcome.success);
+    clips.close(end);
+    this.clipNote = end ? CLIP_NOTES[end] : `저장했어요: ${clips.file?.name}${clips.sound ? '' : ' · 소리 없이 저장했어요. 창을 한 번 클릭하면 다음부터 소리가 들어가요'}`;
+    this.stage.setClipping(false);
+    this.settleRun(sim, true);
+    this.characters = this.lastStands.map((c) => ({ ...c }));
+    this.screens.clearPopups();
+    this.openResult(outcome);
   }
 
   private resultContinue(): void {
@@ -418,6 +498,7 @@ export class Game {
       else if (this.phase === 'goal') this.updateGoal(dt);
       else if (this.phase === 'build' || this.phase === 'repair') this.updateBuild(dt);
       else if (this.phase === 'action' || this.phase === 'replay') this.updateRun(dt);
+      else if (this.phase === 'clip') this.updateClip(dt);
       else if (this.phase === 'result') this.updateResult(dt);
       else if (this.phase === 'summary') this.updateSummary();
     }
@@ -536,29 +617,15 @@ export class Game {
       this.finishRun(true, true);
       return;
     }
-    for (const act of this.acting) {
-      act.left -= dt;
-      if (act.left <= 0) act.kind = null;
-    }
+    this.fadeActs(dt);
     if (this.phase === 'action') this.updateHelpers(sim, dt);
-    const slow = this.slowUntil !== null && sim.tick < this.slowUntil;
-    this.acc += dt * this.timeScale * (slow ? 0.25 : 1);
-    let steps = 0;
-    while (this.acc >= DT && steps < MAX_TICKS_PER_FRAME && !sim.finished) {
-      this.acc -= DT;
-      steps += 1;
-      this.handleEvents(sim, sim.step());
-    }
-    if (steps >= MAX_TICKS_PER_FRAME) this.acc = 0;
+    this.advance(sim, dt);
     for (let i = 0; i < BASELINE_TICKS_PER_FRAME; i++) this.baseline?.step();
     this.syncLastChance(sim);
     const still = this.lastSeconds > 0;
-    this.stage.syncRun(sim, still ? 0 : dt);
-    this.setFanSound(!still && sim.entities.some((e) => e.behavior === 'blower' && sim.isRunning(e)));
+    this.showRun(sim, still ? 0 : dt);
+    this.setFanSound(!still && this.fanRuns(sim));
     this.aims = perPlayer((i) => (this.phase === 'action' && i < this.mode ? this.aimOf(sim, i) : null));
-    this.props = { ...sim.props };
-    this.stage.setProps(this.props);
-    this.stage.setFocus(sim.focusPoint());
     this.bannerTime -= dt;
     this.screens.action({
       stages: sim.stages,
@@ -569,6 +636,86 @@ export class Game {
       lastChance: still ? { seconds: this.lastSeconds, gauge: this.holdGauge(), stop: keyNames(rosterDevices(this.roster).filter(this.isConnected), 'run') } : null,
     });
     if (sim.finished) this.finishRun(this.phase === 'replay');
+  }
+
+  private fadeActs(dt: number): void {
+    for (const act of this.acting) {
+      act.left -= dt;
+      if (act.left <= 0) act.kind = null;
+    }
+  }
+
+  private advance(sim: RunSim, dt: number, until = Infinity): void {
+    const slow = this.slowUntil !== null && sim.tick < this.slowUntil;
+    this.acc += dt * this.timeScale * (slow ? SLOW_MO_RATE : 1);
+    let steps = 0;
+    while (this.acc >= DT && steps < MAX_TICKS_PER_FRAME && !sim.finished && sim.tick < until) {
+      this.acc -= DT;
+      steps += 1;
+      this.handleEvents(sim, sim.step());
+    }
+    if (steps >= MAX_TICKS_PER_FRAME) this.acc = 0;
+  }
+
+  private showRun(sim: RunSim, dt: number): void {
+    this.stage.syncRun(sim, dt);
+    this.props = { ...sim.props };
+    this.stage.setProps(this.props);
+    this.stage.setFocus(sim.focusPoint());
+  }
+
+  private fanRuns(sim: RunSim): boolean {
+    return sim.entities.some((e) => e.behavior === 'blower' && sim.isRunning(e));
+  }
+
+  private updateClip(dt: number): void {
+    const { sim, clips, outcome } = this;
+    if (!sim || !outcome) return;
+    if (this.anyRunPressed()) this.stopClip();
+    if (this.phase !== 'clip') return;
+    const problem = clips.update();
+    if (problem) return this.endClip(problem);
+    this.fadeActs(dt);
+    if (clips.state === 'run') {
+      this.advance(sim, dt, clips.plan.to);
+      this.showRun(sim, dt);
+      this.setFanSound(this.fanRuns(sim));
+      this.stage.frameClip(this.goal.target, this.clipPoints(sim));
+      if (sim.tick >= clips.plan.to) this.openCard(sim, outcome.success);
+    } else if (clips.state === 'card') {
+      this.cardLeft -= dt;
+      if (this.cardLeft <= 0) clips.finish();
+    } else if (clips.packed) this.endClip(null);
+    this.screens.clip(clips.left, clips.state === 'file');
+  }
+
+  private openCard(sim: RunSim, success: boolean): void {
+    this.clips.state = 'card';
+    this.cardLeft = CARD_SECONDS;
+    this.setFanSound(false);
+    if (success) this.sfx.success();
+    else this.sfx.fail();
+    this.stage.setBreakMarker(success ? null : sim.focusPoint());
+    this.stage.setCameraMode('result');
+  }
+
+  private clipPoints(sim: RunSim): Vec3[] {
+    const helpers = (this.outcome?.nudges ?? []).filter((n) => sim.tick >= n.tick - TICK_RATE && sim.tick < n.tick + CALL_TICKS);
+    return [sim.focusPoint(), ...helpers.flatMap(({ xMm, zMm }) => [0, HEAD_ROOM].map((y) => vec(xMm / 1000, y, zMm / 1000)))];
+  }
+
+  private clipView(sim: RunSim, outcome: RunOutcome): ClipView {
+    const { success, reason, nudges } = outcome;
+    const ending = this.clips.state === 'card' || this.clips.state === 'file';
+    return {
+      goal: this.goal.title,
+      stages: sim.stages,
+      heads: perPlayer((i) => (this.mode > 1 && i < this.mode ? this.stage.tagPoint(i) : null)),
+      calls: sim.nudges.filter((n) => sim.tick - n.tick < CALL_TICKS).map(({ player, kind }) => ({ player, label: NUDGES[kind].label })),
+      grandpa: { ...this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake: sim.props.grandpa },
+      stuck: ending ? this.stage.breakLabelPoint() : null,
+      card: ending ? { success, stars: this.resultStars, reason: reasonLine(success, reason), help: helpLine(this.help, nudges) } : null,
+    };
   }
 
   private updateHelpers(sim: RunSim, dt: number): void {
@@ -698,6 +845,7 @@ export class Game {
     this.screens.skipGauge(this.resultKeys.gauge);
     if (action === 'continue') this.resultContinue();
     else if (action === 'replay') this.startReplay();
+    else if (action === 'clip') this.startClip();
     else if (action === 'skip') this.skipGoal();
   }
 
@@ -755,13 +903,15 @@ export class Game {
 
   private moodOf(player: number): Mood {
     if (this.phase === 'title') return this.hopLeft[player] > 0 ? 'cheer' : 'idle';
-    if (this.phase === 'action' || this.phase === 'replay') return this.acting[player].kind ?? (this.moving[player] ? 'walk' : 'watch');
-    if (this.phase === 'result') return this.outcome?.success ? 'cheer' : 'slump';
+    const playing = this.phase === 'action' || this.phase === 'replay' || (this.phase === 'clip' && (this.clips.state === 'ready' || this.clips.state === 'run'));
+    if (playing) return this.acting[player].kind ?? (this.moving[player] ? 'walk' : 'watch');
+    if (this.phase === 'result' || this.phase === 'clip') return this.outcome?.success ? 'cheer' : 'slump';
     return this.moving[player] ? 'walk' : 'idle';
   }
 
   private render(): void {
     this.stage.render();
+    if (this.phase === 'clip' && this.sim && this.outcome) this.clips.draw(this.clipView(this.sim, this.outcome));
   }
 
   private publishDiagnostics(): void {
@@ -843,6 +993,7 @@ export class Game {
           : null,
       resultLock: this.phase === 'result' ? this.resultKeys.lock : 0,
       replay: { ...this.replayState },
+      clip: this.clips.diagnostics(this.phase === 'clip' ? this.stage.targetPoint(this.goal.target) : null),
       session: {
         totalStars: this.session?.totalStars() ?? 0,
         goals: this.session?.records.map((r) => ({ ...r })) ?? [],

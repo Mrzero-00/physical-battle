@@ -109,7 +109,7 @@ const TARGET_SPOTS: Record<TargetProp, Vec3> = {
 const TARGET_VIEWS: Record<TargetProp, Vec3[]> = {
   candle: [vec(PROPS.candle.base.x, 1.15, PROPS.candle.base.z), PROPS.candle.base],
   grandpa: [PROPS.grandpa.head, vec(PROPS.grandpa.head.x, 2.2, PROPS.grandpa.head.z), vec(PROPS.grandpa.center.x, 0.46, PROPS.grandpa.center.z)],
-  tv_button: [vec(-4.15, 0.22, 1.5), vec(-4.5, 1.75, 1.5)],
+  tv_button: [vec(-4.15, 0.22, 1.5), vec(-4.8, 1.3, 0.9), vec(-4.8, 0.5, 2.1)],
 };
 
 interface RunVisual {

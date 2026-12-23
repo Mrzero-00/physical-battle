@@ -1,4 +1,5 @@
-// 한국어 DOM 화면 (시작·참가 자리·목표 카드·빌드 HUD·작동 HUD·개입 안내·결과·세션 요약·이름표와 라벨)
+// 한국어 DOM 화면 (시작·참가 자리·목표 카드·빌드 HUD·작동 HUD·개입 안내·결과·클립 저장·세션 요약·이름표와 라벨)
+import { GAME_NAME } from '../brand';
 import { DEVICES, DEVICE_ORDER, keyNames, type DeviceId, type KeyAction } from '../input/devices';
 import type { GoalDef } from '../sim/data/goals';
 import { PARTS, POSES, type PartKind, type PoseKind } from '../sim/data/parts';
@@ -7,7 +8,7 @@ import type { ChainStep, JudgeReason } from '../sim/run';
 import { MAX_PLAYERS } from '../game/party';
 import type { GoalRecord } from '../game/session';
 
-export type ScreenName = 'title' | 'goal' | 'build' | 'action' | 'result' | 'summary' | 'none';
+export type ScreenName = 'title' | 'goal' | 'build' | 'action' | 'clip' | 'result' | 'summary' | 'none';
 
 export const REASON_TEXT: Record<JudgeReason, string> = {
   wind: '선풍기 바람으로 촛불이 꺼졌어요',
@@ -64,6 +65,8 @@ export interface ResultView {
   help: 'saved' | 'spoiled' | null;
   goal: GoalDef;
   last: boolean;
+  canClip: boolean;
+  clipNote: string;
 }
 
 function el<T extends HTMLElement>(root: ParentNode, selector: string): T {
@@ -90,7 +93,7 @@ const CONTROL_COLUMNS: [DeviceId, string][] = [
   ['pad0', '패드'],
 ];
 
-const NUDGES: Record<NudgeKind, { icon: string; label: string; subject: string }> = {
+export const NUDGES: Record<NudgeKind, { icon: string; label: string; subject: string }> = {
   puff: { icon: '💨', label: '입김', subject: '입김이' },
   stomp: { icon: '🦶', label: '점프', subject: '점프가' },
   clap: { icon: '👏', label: '박수', subject: '박수가' },
@@ -125,7 +128,11 @@ function chainChips(chain: ChainStep[], nudges: NudgeRecord[], brokenKey: string
     .join('<i>›</i>');
 }
 
-function helpLine(help: ResultView['help'], nudges: NudgeRecord[]): string {
+export function reasonLine(success: boolean, reason: JudgeReason | null): string {
+  return success && reason ? REASON_TEXT[reason] : '연쇄가 목표까지 닿지 못했어요';
+}
+
+export function helpLine(help: ResultView['help'], nudges: NudgeRecord[]): string {
   const last = nudges.at(-1);
   if (help === 'spoiled') return '가만히 뒀으면 성공이었어요!';
   return help === 'saved' && last ? `P${last.player + 1}의 ${NUDGES[last.kind].subject} 살렸어요!` : '';
@@ -149,6 +156,8 @@ export class Screens {
   onContinue: () => void = () => {};
   onReplay: () => void = () => {};
   onSkip: () => void = () => {};
+  onClip: () => void = () => {};
+  onClipStop: () => void = () => {};
 
   constructor(root: HTMLElement) {
     this.sections = {
@@ -156,6 +165,7 @@ export class Screens {
       goal: el(root, '#screen-goal'),
       build: el(root, '#hud-build'),
       action: el(root, '#hud-action'),
+      clip: el(root, '#hud-clip'),
       result: el(root, '#screen-result'),
       summary: el(root, '#screen-summary'),
     };
@@ -180,7 +190,7 @@ export class Screens {
     this.sections.title.innerHTML = `
       <div class="title-card">
         <p class="eyebrow">몸까지 부품으로 쓰는 연쇄 장치 파티</p>
-        <h1>인간 장치</h1>
+        <h1>${GAME_NAME}</h1>
         <ol class="slots" data-ref="t-slots"></ol>
         <p class="title-hint" data-ref="t-hint"></p>
         <div class="quick-buttons">
@@ -231,12 +241,18 @@ export class Screens {
         <div class="buttons">
           <button type="button" data-act="continue"></button>
           <button type="button" data-act="replay"></button>
+          <button type="button" data-act="clip"></button>
           <button type="button" data-act="skip"></button>
         </div>
+        <p class="clip-note" data-ref="r-clip"></p>
       </div>`;
     this.sections.result.querySelector('[data-act="continue"]')?.addEventListener('click', () => this.onContinue());
     this.sections.result.querySelector('[data-act="replay"]')?.addEventListener('click', () => this.onReplay());
+    this.sections.result.querySelector('[data-act="clip"]')?.addEventListener('click', () => this.onClip());
     this.sections.result.querySelector('[data-act="skip"]')?.addEventListener('click', () => this.onSkip());
+    this.sections.clip.innerHTML = `
+      <div class="clip-bar"><span data-ref="c-text"></span><button type="button" data-act="clip-stop"></button></div>`;
+    this.sections.clip.querySelector('[data-act="clip-stop"]')?.addEventListener('click', () => this.onClipStop());
     this.sections.summary.innerHTML = `
       <div class="summary-card">
         <h2>세션 요약</h2>
@@ -361,7 +377,7 @@ export class Screens {
   result(view: ResultView): void {
     this.setText(this.ref('result', 'r-head'), 'r-head', view.success ? '성공!' : '실패…');
     this.sections.result.classList.toggle('fail', !view.success);
-    this.setText(this.ref('result', 'r-reason'), 'r-reason', view.success && view.reason ? REASON_TEXT[view.reason] : '연쇄가 목표까지 닿지 못했어요');
+    this.setText(this.ref('result', 'r-reason'), 'r-reason', reasonLine(view.success, view.reason));
     const conds = starConditions(view.goal);
     this.setHtml(
       this.ref('result', 'r-stars'),
@@ -376,9 +392,20 @@ export class Screens {
     const cont = el<HTMLButtonElement>(this.sections.result, '[data-act="continue"]');
     this.setHtml(cont, 'r-cont', `${view.success ? (view.last ? '요약 보기' : '다음 목표') : '수리하기'} ${this.caps('run')}`);
     this.setHtml(el(this.sections.result, '[data-act="replay"]'), 'r-replay', `리플레이 ${this.caps('place')}`);
+    const clip = el<HTMLButtonElement>(this.sections.result, '[data-act="clip"]');
+    this.setHtml(clip, 'r-clip-key', `클립 저장 ${this.caps('freeze')}`);
+    clip.hidden = !view.canClip;
+    this.setText(this.ref('result', 'r-clip'), 'r-clip', view.canClip ? view.clipNote : '이 브라우저에서는 클립을 저장할 수 없어요');
     const skip = el<HTMLButtonElement>(this.sections.result, '[data-act="skip"]');
     this.setHtml(skip, 'r-skip', `건너뛰기 ${this.caps('cycle')} 길게`);
     skip.hidden = view.success;
+  }
+
+  clip(seconds: number, packing: boolean): void {
+    this.setText(this.ref('clip', 'c-text'), 'c-text', packing ? '파일 만드는 중…' : `클립 저장 중 ${Math.ceil(seconds)}초`);
+    const stop = el<HTMLButtonElement>(this.sections.clip, '[data-act="clip-stop"]');
+    this.setHtml(stop, 'c-stop', `그만두기 ${this.caps('run')}`);
+    stop.hidden = packing;
   }
 
   summary(records: GoalRecord[], total: number): void {

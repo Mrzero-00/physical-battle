@@ -1,4 +1,4 @@
-// Web Audio 합성 효과음 (충돌·삑·선풍기·성공·실패·놓기·개입·호루라기, 재생 횟수 집계)
+// Web Audio 합성 효과음 (충돌·삑·선풍기·성공·실패·놓기·개입·호루라기, 재생 횟수 집계, 녹화에 연결)
 import type { NudgeKind } from '../sim/nudge';
 import { createSeededRandom } from '../utils/random';
 
@@ -23,6 +23,23 @@ export class Sfx {
   private noise: AudioBuffer | null = null;
   private fan: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private impactsThisFrame = 0;
+  private tap: MediaStreamAudioDestinationNode | null = null;
+
+  get waking(): boolean {
+    return this.ctx?.state === 'suspended';
+  }
+
+  openTap(): MediaStreamTrack[] {
+    if (!this.ctx || !this.master || this.ctx.state !== 'running') return [];
+    this.tap = this.ctx.createMediaStreamDestination();
+    this.master.connect(this.tap);
+    return this.tap.stream.getAudioTracks();
+  }
+
+  closeTap(): void {
+    if (this.tap) this.master?.disconnect(this.tap);
+    this.tap = null;
+  }
 
   unlock(): void {
     if (!this.ctx) {

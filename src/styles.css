@@ -1,4 +1,4 @@
-/* 밝은 캔디 테마 화면 스타일 (시작·목표 카드·빌드/작동 HUD·결과·요약·라벨) */
+/* 밝은 캔디 테마 화면 스타일 (시작·목표 카드·빌드/작동 HUD·결과·클립·요약·라벨) */
 :root {
   --bg: #dccbff;
   --panel: rgba(255, 255, 255, 0.96);
@@ -44,6 +44,15 @@ body,
   display: block;
   width: 100vw;
   height: 100vh;
+}
+
+#clip-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--bg);
 }
 
 [hidden] {
@@ -662,6 +671,33 @@ button:active {
 .break-line {
   color: var(--danger);
   font-weight: 800;
+}
+
+.clip-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.clip-note:empty {
+  display: none;
+}
+
+.clip-bar {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: var(--lift);
+  font-weight: 800;
+  pointer-events: auto;
 }
 
 .buttons {

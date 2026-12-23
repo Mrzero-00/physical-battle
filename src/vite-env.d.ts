@@ -52,6 +52,7 @@ interface ThreeGameDiagnostics {
   } | null;
   resultLock: number;
   replay: { active: boolean; hash: string | null; matches: boolean | null };
+  clip: import('./game/clipStudio').ClipDiagnostics;
   session: { totalStars: number; goals: Record<string, unknown>[] };
   audio: import('./audio/Sfx').AudioCounts;
   gamepads: number;
