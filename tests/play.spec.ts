@@ -1104,8 +1104,8 @@ test('CL-4~CL-9·CL-12 살린 작동을 클립으로 저장하면 누가 무엇�
   for (const t of samples.flatMap((s) => s.clip.texts)) expect(t.x >= 0 && t.y >= 0 && t.x + t.width <= 1280 && t.y + t.height <= 720, `CL-8 화면 안 ${JSON.stringify(t)}`).toBe(true);
 
   const cardAt = ending[0].clip.seconds;
-  const help = await file.picture(helping[30].clip.seconds, `${PARTY}/clip-nudge`);
-  const win = await file.picture(winning.clip.seconds + 0.3, `${PARTY}/clip-win`);
+  const help = await file.picture(helping[3].clip.seconds, `${PARTY}/clip-nudge`);
+  const win = await file.picture(winning.clip.seconds + 1, `${PARTY}/clip-win`);
   const card = await file.picture(cardAt + 1.4, `${PARTY}/clip-card`);
   for (const [name, png] of [['개입', help], ['성공', win]] as const) expect(colorsIn(png, 440, 210, 400, 300), `CL-6 ${name} 그림`).toBeGreaterThanOrEqual(16);
   expect(colorsIn(card, 0, 60, 620, 600), 'CL-6 마무리 그림').toBeGreaterThanOrEqual(16);
