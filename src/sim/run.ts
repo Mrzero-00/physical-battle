@@ -152,6 +152,7 @@ export class RunSim {
     private readonly R: Rapier,
     readonly goal: GoalDef,
     readonly layout: Layout,
+    private readonly options: { endless?: boolean } = {},
   ) {
     this.world = new R.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = 1 / TICK_RATE;
@@ -682,6 +683,7 @@ export class RunSim {
   }
 
   private checkEnd(): void {
+    if (this.options.endless) return;
     if (this.successTick !== null) {
       if (this.tick >= this.successTick + SUCCESS_TAIL) this.finish();
       return;

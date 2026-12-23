@@ -310,7 +310,7 @@ export const PARTS: Record<PartKind, PartDef> = {
         restitution: 0.1,
       },
     ],
-    sensors: [{ role: 'pad', body: 0, shape: { type: 'box', half: vec(0.22, 0.09, 0.22), offset: vec(0, 0.15, 0) } }],
+    sensors: [{ role: 'pad', body: 0, shape: { type: 'box', half: vec(0.3, 0.12, 0.3), offset: vec(0, 0.15, 0) } }],
     joints: [],
     behavior: 'launcher',
   },

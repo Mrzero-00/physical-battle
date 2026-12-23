@@ -9,10 +9,12 @@
     "preview": "vite preview --host 127.0.0.1",
     "test": "playwright test",
     "verify:visual": "playwright test tests/visual.spec.ts",
-    "inspect:canvas": "node scripts/inspect-threejs-canvas.mjs"
+    "inspect:canvas": "node scripts/inspect-threejs-canvas.mjs",
+    "test:sim": "vitest run",
+    "test:play": "playwright test tests/play.spec.ts"
   },
   "dependencies": {
-    "@dimforge/rapier3d-deterministic-compat": "^0.21.0",
+    "@dimforge/rapier3d-deterministic-compat": "0.21.0",
     "lil-gui": "^0.21.0",
     "three": "^0.184.0"
   },

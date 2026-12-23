@@ -331,6 +331,29 @@ export function validateLayout(goal: GoalDef, layout: Layout, players: number): 
   return { ok: errors.length === 0, errors };
 }
 
+export type BuildAction =
+  | { type: 'place'; check: PlaceCheck }
+  | { type: 'pick'; placement: Placement }
+  | { type: 'reject'; check: PlaceCheck | null };
+
+export function resolveAction(goal: GoalDef, layout: Layout, kind: PartKind | null, gx: number, gz: number, rot: number): BuildAction {
+  if (!kind) {
+    const p = placementAt(layout, gx * GRID, gz * GRID);
+    return p ? { type: 'pick', placement: p } : { type: 'reject', check: null };
+  }
+  const check = checkPlacement(kind, gx, gz, rot, goal, layout);
+  if (check.problem === 'part' && check.partId !== null) {
+    const p = layout.placements.find((q) => q.id === check.partId);
+    if (p) return { type: 'pick', placement: p };
+  }
+  if (check.ok) return { type: 'place', check };
+  if (check.problem === 'budget') {
+    const p = placementAt(layout, check.x, check.z);
+    if (p) return { type: 'pick', placement: p };
+  }
+  return { type: 'reject', check };
+}
+
 export function forwardOf(rot: number): Vec3 {
   return rotateYaw(vec(1, 0, 0), rot);
 }

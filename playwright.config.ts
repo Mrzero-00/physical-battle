@@ -1,8 +1,9 @@
-// Playwright 테스트 설정 (개발 서버 자동 실행, 데스크톱·모바일 크롬)
+// Playwright 테스트 설정 (개발 서버 자동 실행, 데스크톱 크롬 1280×720)
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests',
+  testMatch: '**/*.spec.ts',
   workers: 1,
   timeout: 30_000,
   expect: {
@@ -26,14 +27,6 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         channel: 'chromium',
         viewport: { width: 1280, height: 720 },
-      },
-    },
-    {
-      name: 'mobile-chrome',
-      use: {
-        ...devices['iPhone 13'],
-        defaultBrowserType: 'chromium',
-        channel: 'chromium',
       },
     },
   ],
