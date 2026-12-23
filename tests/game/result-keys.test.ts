@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { HOLD_TO_SKIP, RESULT_LOCK, ResultKeys } from '../../src/game/resultKeys';
 
 const DT = 1 / 60;
-const NONE = { runPressed: false, action: false, cycleHeld: false };
+const NONE = { runPressed: false, action: false, freeze: false, cycleHeld: false };
 const press = (keys: Partial<typeof NONE>) => ({ ...NONE, ...keys });
 
 function opened() {
@@ -75,5 +75,18 @@ describe('IV-10 결과 화면 입력', () => {
     expect(keys.gauge).toBeGreaterThan(0);
     keys.open();
     expect([keys.lock, keys.gauge]).toEqual([RESULT_LOCK, 0]);
+  });
+
+  test('CL-4 클립은 풀린 뒤에 몸 굳히기 키로 바로 되고, 같이 누르면 계속, 리플레이, 클립, 건너뛰기 순서다', () => {
+    const { keys } = opened();
+    const clip = press({ freeze: true });
+    while (keys.lock > 0) expect(keys.update(DT, [clip], true)).toBeNull();
+    expect(keys.update(DT, [NONE, clip], true)).toBe('clip');
+    expect(keys.update(DT, [clip], false), '성공한 결과에서도 됨').toBe('clip');
+    expect(keys.update(DT, [press({ freeze: true, action: true })], true)).toBe('replay');
+    expect(keys.update(DT, [press({ freeze: true, runPressed: true })], true)).toBe('continue');
+    const hold = press({ cycleHeld: true });
+    for (let i = 0; i < Math.round(HOLD_TO_SKIP / DT) - 2; i++) expect(keys.update(DT, [hold], true)).toBeNull();
+    for (let i = 0; i < 4; i++) expect(keys.update(DT, [press({ cycleHeld: true, freeze: true })], true)).toBe('clip');
   });
 });
