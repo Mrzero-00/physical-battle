@@ -130,6 +130,31 @@ async function waitLastChance(page: Page): Promise<Diag> {
   return diag(page);
 }
 
+async function walkKeys(page: Page, player: number, route: [number, number][]): Promise<void> {
+  const held = new Set<string>();
+  const until = Date.now() + 5000;
+  let leg = 0;
+  while (leg < route.length) {
+    const { position } = (await diag(page)).players[player];
+    const [dx, dz] = [route[leg][0] - position.x, route[leg][1] - position.z];
+    const right = (dx - dz) * Math.SQRT1_2;
+    const down = (dx + dz) * Math.SQRT1_2;
+    const want: string[] = [];
+    if (Math.abs(right) > 0.12) want.push(right > 0 ? 'KeyD' : 'KeyA');
+    if (Math.abs(down) > 0.12) want.push(down > 0 ? 'KeyS' : 'KeyW');
+    for (const code of [...held].filter((c) => !want.includes(c))) {
+      await page.keyboard.up(code);
+      held.delete(code);
+    }
+    if (want.length === 0) leg += 1;
+    expect(Date.now(), `P${player + 1}가 키보드로 ${JSON.stringify(route)} 걷기`).toBeLessThan(until);
+    for (const code of want.filter((c) => !held.has(c))) {
+      await page.keyboard.down(code);
+      held.add(code);
+    }
+  }
+}
+
 async function pressEveryFrame(page: Page, codes: string[]): Promise<string[]> {
   return page.evaluate(
     (codes) =>
@@ -935,15 +960,14 @@ test('IV-12·IV-13 마지막 기회를 그만두고, 모두 굳으면 건너뛰�
   for (const p of [2, 4]) expect((await boxOf(page, `.player-card.p${p}`)).y - tray.y - tray.height, `IV-13 부품 목록과 P${p} 카드`).toBeGreaterThanOrEqual(8);
   await startRun(page, rescue('clap'), 1);
   await expect(page.locator('.helper').first(), 'IV-13 고양이가 있으면 박수 안내').toHaveText('P1F 입김C 점프R 박수');
-  await page.keyboard.down('KeyA');
   const corners = sampleDiag(page, 3600, 100);
   await Promise.all([
+    walkKeys(page, 0, [[4.7, 3.7]]),
     walkPad(page, 0, 1, [[-3.4, 0], [-3.4, -3.2], [-4.7, -3.7]]),
     walkPad(page, 1, 2, [[2.2, 1.2], [2.5, -1.6], [4.5, -2.2], [4.7, -3.7]]),
-    walkPad(page, 2, 3, [[2.8, 3.7], [4.7, 3.7]]),
+    walkPad(page, 2, 3, [[-4.7, 3.7]]),
   ]);
   const walking = (await corners).filter((s) => s.d.phase === 'action' && s.d.run?.lastChance === null);
-  await page.keyboard.up('KeyA');
   for (const { t, d } of walking) {
     for (const [i, c] of d.art.characters.entries()) {
       if (!c.head) throw new Error('missing head');
@@ -951,23 +975,29 @@ test('IV-12·IV-13 마지막 기회를 그만두고, 모두 굳으면 건너뛰�
     }
   }
   const far = walking.at(-1)?.d.players.map((p) => [Math.round(p.position.x), Math.round(p.position.z)]);
-  expect(far, 'IV-13 네 구석').toEqual([[-5, 4], [-5, -4], [5, -4], [5, 4]]);
+  expect(far, 'IV-13 네 구석').toEqual([[5, 4], [-5, -4], [5, -4], [-5, 4]]);
+  const tags = await page.locator('.name-tag:not([hidden])').evaluateAll((all) => all.map((tag) => tag.getBoundingClientRect().toJSON() as DOMRect));
+  expect((await diag(page)).run?.lastChance, 'IV-13 창이 열리기 전의 카메라').toBeNull();
+  expect(tags).toHaveLength(4);
+  for (const [i, tag] of tags.entries()) expect(Math.min(tag.top, tag.left, 1280 - tag.right), `IV-13 P${i + 1} 이름표가 화면 안`).toBeGreaterThanOrEqual(0);
 
   await setSpeed(page, 8);
   const cat = await waitLastChance(page);
-  await walkPad(page, 2, 3, [[2.4, 3.6], [-1.1, 1.8]]);
-  await tapPad(page, 2, 'x');
+  await walkKeys(page, 0, [[2.6, 3.6], [1.9, 1.5]]);
+  await page.keyboard.press('KeyR');
   await page.waitForFunction((tick) => (window.__THREE_GAME_DIAGNOSTICS__?.run?.tick ?? 0) > tick + 14, cat.run?.tick ?? 0);
   await expect(box, 'IV-12 개입하면 창이 닫힘').toBeHidden();
   await shot(page, 'cat', PARTY);
-  expect((await diag(page)).audio, 'IV-9 박수와 울음소리').toMatchObject({ clap: 1, meow: 1 });
+  const running = await diag(page);
+  expect(running.audio, 'IV-9 박수와 울음소리').toMatchObject({ clap: 1, meow: 1 });
+  expect(running.renderer.triangles, 'IV-13 triangles').toBeLessThanOrEqual(750_000);
   await waitPhase(page, 'result');
   const saved = await diag(page);
-  expect(saved.run, 'IV-12 박수로 살림').toMatchObject({ success: true, nudges: [{ player: 3, kind: 'clap', tick: cat.run?.tick }] });
+  expect(saved.run, 'IV-12 박수로 살림').toMatchObject({ success: true, nudges: [{ player: 0, kind: 'clap', tick: cat.run?.tick }] });
   expectSameRun(saved, simulate(R, GOALS[2], rescue('clap'), { nudges: saved.run?.nudges }), 'IV-3 창에서 쓴 기록');
-  await expect(page.locator('.help-line')).toHaveText('P4의 박수가 살렸어요!');
+  await expect(page.locator('.help-line')).toHaveText('P1의 박수가 살렸어요!');
   await expectContrast(page, '.help-line', 4.5);
-  await expect(page.locator('#screen-result .chip')).toHaveText([/볼링공/, /판자/, /P4 박수/, /고양이/]);
+  await expect(page.locator('#screen-result .chip')).toHaveText([/볼링공/, /도미노/, /P1 박수/, /고양이/]);
   await settleCamera(page);
   await shot(page, 'nudge-result', PARTY);
   const calls = Math.max(...(await runLog(page)).map((s) => s.calls));

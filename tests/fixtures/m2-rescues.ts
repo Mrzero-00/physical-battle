@@ -53,12 +53,12 @@ export const RESCUES: Rescue[] = [
     sure: true,
     layout: {
       placements: [
-        { id: 1, kind: 'plank', gx: -6, gz: 11, yMm: 0, rot: 6 },
-        { id: 2, kind: 'cat', gx: -12, gz: 6, yMm: 0, rot: 0 },
+        { id: 1, kind: 'domino_set', gx: 8, gz: 9, yMm: 0, rot: 6 },
+        { id: 2, kind: 'cat', gx: -3, gz: 6, yMm: 0, rot: 0 },
       ],
       bodies: [],
     },
-    nudge: { tick: 331, player: 0, kind: 'clap', xMm: -1100, zMm: 1800, rot: 12 },
+    nudge: { tick: 447, player: 0, kind: 'clap', xMm: 1900, zMm: 1500, rot: 12 },
   },
   {
     name: '판자로 가던 공을 입김으로 날리기',
