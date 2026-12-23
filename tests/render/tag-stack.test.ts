@@ -104,6 +104,12 @@ describe('머리 위에 쌓기', () => {
     expect([-10, 10, 47, 49, 0, -47, -49].map(lower)).toEqual(['P1', 'P1', 'P1', 'P2', 'P2', 'P2', 'P1']);
   });
 
+  test('한꺼번에 두 사람을 앞질러도 그 프레임에 자리가 다 정해진다', () => {
+    const stack = new TagStack();
+    const at = (y: number) => stack.place([above([640, 400], TAG), above([640, 410], TAG), above([640, y], TAG)], HD).map((b) => b?.y);
+    expect([300, 470, 470].map(at)).toEqual([[338, 378, 268], [338, 378, 438], [338, 378, 438]]);
+  });
+
   test('없는 사람은 건너뛰고 자리를 차지하지 않는다', () => {
     const want = above([640, 400], TAG);
     expect(new TagStack().place([null, want, null, null], HD)).toEqual([null, want, null, null]);
@@ -200,6 +206,7 @@ describe('걷는 동안', () => {
     const stack = new TagStack();
     const jumps: { at: number; up: number }[][] = [[], [], [], []];
     let was: Spot[] = [];
+    let unsettled = 0;
     for (let f = 0; f < 120 * 60; f++) {
       for (const p of people) {
         const [dx, dz] = [p.to.x - p.x, p.to.z - p.z];
@@ -209,7 +216,9 @@ describe('걷는 동안', () => {
         else if (p.rest <= 0) Object.assign(p, { x: p.x + (dx / far) * (3.2 / 60), z: p.z + (dz / far) * (3.2 / 60) });
       }
       const heads = people.map((p) => onScreen(p.x, p.z));
-      const boxes = stack.place(heads.map((h) => above(h, tag)), HD, [wall]).map((box) => box ?? expect.fail('판이 없음'));
+      const want = heads.map((h) => above(h, tag));
+      const boxes = stack.place(want, HD, [wall]).map((box) => box ?? expect.fail('판이 없음'));
+      if (JSON.stringify(stack.place(want, HD, [wall])) !== JSON.stringify(boxes)) unsettled += 1;
       const bad = boxes.some((a, i) => overlaps(a, eyes(heads[i], HD)) || [...boxes.slice(i + 1), wall].some((b) => overlaps(a, b)) || Math.min(a.x, a.y, HD.width - a.x - a.width) < TAG_EDGE);
       if (bad) expect.fail(`${f}번째 프레임 ${JSON.stringify({ heads, boxes })}`);
       const off = boxes.map((b, i): Spot => [b.x - heads[i][0], b.y - heads[i][1]]);
@@ -221,6 +230,7 @@ describe('걷는 동안', () => {
       was = off;
     }
     const shakes = jumps.flatMap((list) => list.filter((a, i) => list[i + 2]?.at - a.at < 1 && a.up === -list[i + 1].up && a.up === list[i + 2].up)).length;
+    expect(unsettled, '가만히 있어도 다음 프레임에 자리가 바뀜').toBe(0);
     expect(shakes / 8, '한 사람이 1분에 1초 안에서 오르락내리락한 횟수').toBeLessThan(limit);
   });
 });

@@ -44,7 +44,7 @@ export class TagStack {
 
   place(wanted: (Box | null)[], view: Size, walls: Box[] = []): (Box | null)[] {
     const front = (i: number) => (wanted[i] ? wanted[i].y - this.order.indexOf(i) * wanted[i].height * NEAR : 0);
-    this.order = wanted.map((_, i) => i).sort((a, b) => front(b) - front(a));
+    wanted.forEach(() => (this.order = wanted.map((_, i) => i).sort((a, b) => front(b) - front(a))));
     const placed: (Box | null)[] = wanted.map(() => null);
     for (const i of this.order) {
       const want = wanted[i];
