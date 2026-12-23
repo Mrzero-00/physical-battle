@@ -58,7 +58,8 @@
 
 | 파일 | 줄 | 바꿀 것 |
 |---|---|---|
-| `tests/play.spec.ts` | 34–41, 86–93 | 한 칸짜리 모의 패드를 `tests/helpers/pads.ts`(네 칸)로 |
+| `tests/play.spec.ts` | 25 | 촬영 도우미에 저장할 폴더 인자를 더함(`artifacts/m2`) |
+| `tests/play.spec.ts` | 34–41, 86–93, 184, 187, 189, 194–196, 198 | 한 칸짜리 모의 패드를 `tests/helpers/pads.ts`(네 칸)로. 부르는 쪽도 새 모양으로, 버튼을 누른 뒤 120ms 기다리던 것은 프레임 단위로 |
 | `tests/play.spec.ts` | 97 | `P1 키보드`·`P2 키보드`를 `키보드 왼쪽`·`키보드 오른쪽`으로 |
 | `tests/play.spec.ts` | 107 | 촬영 전에 `settleCamera`. 카메라가 시작 화면 자리에서 옮겨 오는 중이라서 |
 | `tests/play.spec.ts` | 265, 280, 335, 364, 369 | `art.characters` 전체를 보는 검사를 앞의 두 개로. 335는 걷기 대기에 상한 500ms도 더함 |

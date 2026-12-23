@@ -433,7 +433,7 @@ test('PT-9~PT-12 네 명이 참가해서 한 판을 끝까지 하고 바로 다�
   for (const i of [1, 2, 3]) expect(xs[i] - xs[i - 1], `PT-9 P${i}-P${i + 1} 간격`).toBeGreaterThanOrEqual(60);
   expect(xs[3], 'PT-9 카드에 가리지 않음').toBeLessThan(card.x);
   await expectTags(page, [], '아무도 없는 시작 화면');
-  await expect(page.locator('.slot')).toHaveText(['F/A 참가', '빈자리', '빈자리', '빈자리']);
+  await expect(page.locator('.slot')).toHaveText(['F/패드 A 참가', '빈자리', '빈자리', '빈자리']);
   await expectContrast(page, '.slot', 4.5);
 
   await page.keyboard.press('KeyF');
@@ -481,18 +481,19 @@ test('PT-9~PT-12 네 명이 참가해서 한 판을 끝까지 하고 바로 다�
 
   await setPad(page, 0, { connected: false });
   await expect.poll(async () => (await diag(page)).gamepads, { intervals: [30] }).toBe(2);
-  const before = await diag(page);
-  for (const key of ['KeyD', 'ArrowRight']) await page.keyboard.down(key);
+  const starts = (await diag(page)).players.map((p) => p.position);
+  for (const key of ['KeyW', 'ArrowRight']) await page.keyboard.down(key);
   for (const pad of [1, 3]) await setPad(page, pad, { stick: [0, -1] });
-  await page.waitForTimeout(350);
+  await page.waitForFunction(
+    (from) => window.__THREE_GAME_DIAGNOSTICS__?.players.every((p, i) => Math.hypot(p.position.x - from[i].x, p.position.z - from[i].z) > 0.3),
+    starts,
+    { timeout: 2000 },
+  );
+  for (const key of ['KeyW', 'ArrowRight']) await page.keyboard.up(key);
   for (const pad of [1, 3]) await setPad(page, pad, { stick: [0, 0] });
-  for (const key of ['KeyD', 'ArrowRight']) await page.keyboard.up(key);
-  await waitFrames(page);
-  const moved = await diag(page);
-  moved.players.forEach((p, i) => {
-    const from = before.players[i].position;
-    expect(Math.hypot(p.position.x - from.x, p.position.z - from.z), `PT-11 P${i + 1} 이동`).toBeGreaterThan(0.3);
-  });
+  await expect(page.locator('.player-card.p3 .part')).toContainText('경사로');
+  for (let i = 0; i < 2; i++) await tapPad(page, 1, 'x');
+  await expect(page.locator('.player-card.p3 .part'), 'PT-11 패드로 부품 바꾸기').toContainText('책');
   await page.keyboard.press('KeyF');
   await page.keyboard.press('Slash');
   for (const pad of [1, 3]) await tapPad(page, pad, 'a');
@@ -542,7 +543,21 @@ test('PT-9~PT-12 네 명이 참가해서 한 판을 끝까지 하고 바로 다�
   await shot(page, 'result-4p', PARTY);
   await page.keyboard.press('Enter');
   await waitPhase(page, 'goal');
-  await playGoal('tv_on');
+  await tapPad(page, 1, 'start');
+  await waitPhase(page, 'build');
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0));
+  await waitPhase(page, 'result');
+  const failed = await diag(page);
+  expect(failed.run?.success, 'PT-12 네 명의 실패').toBe(false);
+  expect(failed.art.characters.map((c) => [c.visible, c.mood]), 'PT-12 네 명의 실패').toEqual(Array(4).fill([true, 'slump']));
+  await tapPad(page, 3, 'start');
+  await waitPhase(page, 'repair');
+  await settleCamera(page);
+  await expect(page.locator('.player-card'), 'PT-12 수리 단계의 카드').toHaveCount(4);
+  await expectTags(page, [0, 1, 2, 3], '수리');
+  await loadLayout(page, solution('tv_on'));
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0));
+  await waitPhase(page, 'result');
   await page.keyboard.press('Space');
   await waitPhase(page, 'summary');
   await expectTags(page, [], '요약');
@@ -601,7 +616,7 @@ test('PT-13·PT-14·PT-16 패드가 끊겨도 나머지는 계속하고, 다시 
   await setPad(page, 1, { connected: false });
   await waitFrames(page);
   const lost = await diag(page);
-  await page.waitForTimeout(250);
+  await waitFrames(page, 12);
   const later = await diag(page);
   const step = (i: number) => Math.hypot(later.players[i].position.x - lost.players[i].position.x, later.players[i].position.z - lost.players[i].position.z);
   expect(step(1), 'PT-13 끊긴 P2는 멈춤').toBe(0);
@@ -627,7 +642,7 @@ test('PT-13·PT-14·PT-16 패드가 끊겨도 나머지는 계속하고, 다시 
   const taken = await diag(page);
   expect(taken, 'PT-13 다른 번호로 이어받기').toMatchObject({ placementCount: 0, party: [{}, { devices: ['pad0'], connected: true }, {}] });
   await setPad(page, 0, { stick: [0, -1] });
-  await page.waitForTimeout(200);
+  await waitFrames(page, 12);
   await setPad(page, 0, { stick: [0, 0] });
   const from = taken.players[1].position;
   const to = (await diag(page)).players[1].position;
@@ -644,5 +659,10 @@ test('PT-13·PT-14·PT-16 패드가 끊겨도 나머지는 계속하고, 다시 
   await waitPhase(page, 'result');
   const keys = page.locator('#screen-result [data-act="continue"] kbd');
   await expect(keys, 'PT-14 계속 버튼').toHaveText(['Space', 'Start']);
+  await setPad(page, 1, { connected: true });
+  await tapPad(page, 1, 'a');
+  expect(await diag(page), 'PT-13 결과 화면에서 이어받아도 리플레이가 되지 않음').toMatchObject({ phase: 'result', party: [{}, { devices: ['pad1'], connected: true }, {}] });
+  await tapPad(page, 1, 'a');
+  await waitPhase(page, 'replay');
   expect(errors).toEqual([]);
 });

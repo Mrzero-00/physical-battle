@@ -124,6 +124,10 @@ h2 {
   white-space: nowrap;
 }
 
+.slot kbd:first-child {
+  margin-left: 0;
+}
+
 .slot.next {
   background: var(--candy);
   border-left-color: var(--gold);

@@ -73,6 +73,12 @@ const CONTROL_COLUMNS: [DeviceId, string][] = [
   ['pad0', '패드'],
 ];
 
+const JOIN_KEYS = CONTROL_COLUMNS.map(([d]) => (DEVICES[d].pad === null ? DEVICES[d].names.place : `패드 ${DEVICES[d].names.place}`));
+
+function keyCaps(names: string[]): string {
+  return names.map((n) => `<kbd>${esc(n)}</kbd>`).join('');
+}
+
 function starConditions(goal: GoalDef): string[] {
   return ['목표 달성', `연쇄 ${goal.stepTarget}단계 이상`, goal.bonus.label];
 }
@@ -222,8 +228,8 @@ export class Screens {
     return esc(keyNames(this.devices, action).join(' · '));
   }
 
-  private keyCaps(action: KeyAction, devices = this.devices): string {
-    return keyNames(devices, action).map((k) => `<kbd>${esc(k)}</kbd>`).join('');
+  private caps(action: KeyAction): string {
+    return keyCaps(keyNames(this.devices, action));
   }
 
   setLoading(text: string | null): void {
@@ -232,11 +238,11 @@ export class Screens {
   }
 
   title(slots: (string | null)[]): void {
-    const every = (action: KeyAction) => this.keyCaps(action, DEVICE_ORDER);
+    const every = (action: KeyAction) => keyCaps(keyNames(DEVICE_ORDER, action));
     const next = slots.indexOf(null);
     const seat = (device: string | null, i: number) => {
       if (device) return `<li class="slot p${i + 1} joined"><b>P${i + 1}</b> ${esc(device)}</li>`;
-      return i === next ? `<li class="slot next">${every('place')} 참가</li>` : '<li class="slot">빈자리</li>';
+      return i === next ? `<li class="slot next">${keyCaps(JOIN_KEYS)} 참가</li>` : '<li class="slot">빈자리</li>';
     };
     this.setHtml(this.ref('title', 't-slots'), 't-slots', slots.map(seat).join(''));
     const full = next < 0 ? '<b>자리가 다 찼어요</b>' : '';
@@ -306,16 +312,16 @@ export class Screens {
     );
     this.setText(this.ref('result', 'r-break'), 'r-break', view.success || !view.breakLabel ? '' : `끊긴 지점: ${view.breakLabel}`);
     const cont = el<HTMLButtonElement>(this.sections.result, '[data-act="continue"]');
-    this.setHtml(cont, 'r-cont', `${view.success ? (view.last ? '요약 보기' : '다음 목표') : '수리하기'} ${this.keyCaps('run')}`);
-    this.setHtml(el(this.sections.result, '[data-act="replay"]'), 'r-replay', `리플레이 ${this.keyCaps('place')}`);
+    this.setHtml(cont, 'r-cont', `${view.success ? (view.last ? '요약 보기' : '다음 목표') : '수리하기'} ${this.caps('run')}`);
+    this.setHtml(el(this.sections.result, '[data-act="replay"]'), 'r-replay', `리플레이 ${this.caps('place')}`);
     const skip = el<HTMLButtonElement>(this.sections.result, '[data-act="skip"]');
-    this.setHtml(skip, 'r-skip', `건너뛰기 ${this.keyCaps('cycle')}`);
+    this.setHtml(skip, 'r-skip', `건너뛰기 ${this.caps('cycle')}`);
     skip.hidden = view.success;
   }
 
   summary(records: GoalRecord[], total: number): void {
     this.setText(this.ref('summary', 's-total'), 's-total', `총 별 ${total} / ${records.length * 3}`);
-    this.setHtml(el(this.sections.summary, '[data-act="restart"]'), 's-restart', `처음으로 ${this.keyCaps('run')}`);
+    this.setHtml(el(this.sections.summary, '[data-act="restart"]'), 's-restart', `처음으로 ${this.caps('run')}`);
     this.setHtml(
       this.ref('summary', 's-rows'),
       's-rows',
