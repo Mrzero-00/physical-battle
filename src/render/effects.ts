@@ -10,6 +10,7 @@ export const DUST_CAPACITY = 64;
 const PAPER_GAP = 0.02;
 const FALL_SPEED = 0.95;
 const DROP_OUT_Y = -5;
+const LAUNCH_HEIGHT = 1.4;
 
 interface Particle {
   alive: boolean;
@@ -141,6 +142,7 @@ export class Effects {
     if (!this.enabled) return;
     this.confettiBursts += 1;
     const n = Math.max(80, Math.min(150, count));
+    const boost = Math.max(0, LAUNCH_HEIGHT - position.y) * 1.3;
     for (let i = 0; i < n; i++) {
       const color = FX_COLORS.confetti[Math.floor(this.random() * FX_COLORS.confetti.length)];
       this.confetti.spawn((p) => {
@@ -152,7 +154,7 @@ export class Effects {
         p.z = position.z;
         p.vx = Math.cos(angle) * out * speed;
         p.vz = Math.sin(angle) * out * speed;
-        p.vy = 2.2 + this.random() * 3.0;
+        p.vy = 2.4 + boost + this.random() * 2.8;
         p.rx = this.random() * Math.PI;
         p.ry = this.random() * Math.PI;
         p.rz = this.random() * Math.PI;

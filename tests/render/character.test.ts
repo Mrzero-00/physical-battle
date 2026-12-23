@@ -86,6 +86,13 @@ describe('AP-9 캐릭터와 포즈', () => {
     expect(new Set(still.squash)).toEqual(new Set([1]));
     expect(new Set(still.lift)).toEqual(new Set([0]));
     expect(reduced.blinks).toBe(0);
+    for (const mood of ['idle', 'watch', 'cheer', 'slump'] as Mood[]) {
+      run(reduced, mood, 0.1, true);
+      const arms = () => ['armL', 'armR'].map((n) => find(reduced.root, n).rotation.toArray().slice(0, 3));
+      const before = arms();
+      run(reduced, mood, 0.4, true);
+      expect(arms(), `줄인 움직임 ${mood}`).toEqual(before);
+    }
     const idle = new CharacterRig(PLAYER_COLORS[1], 5);
     run(idle, 'idle', 8);
     expect(idle.blinks).toBeGreaterThanOrEqual(1);

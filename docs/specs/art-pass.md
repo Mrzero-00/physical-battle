@@ -15,7 +15,12 @@
 | 결과 화면 카메라 | 카메라 시점과 맞춤 로직은 제외 | 결과 화면의 배율과 이동만 예외로 허용. 결과 카드 왼쪽의 빈 공간에 방 전체가 들어오게 맞춤(AP-11에 기준 추가) | 첫 목표를 성공한 순간에 촛불과 색종이가 결과 카드에 가려짐 |
 | 캐릭터 소품 | 없음 | 두 캐릭터와 굳은 포즈에 노란 안전모 | 장치를 만드는 게임이라는 게 한눈에 보이고, 머리 모양이 달걀처럼 보이던 문제도 해결됨 |
 | 시작 화면 | 캐릭터 없음 | 시작 카드 양옆에 두 캐릭터가 서 있음(mood idle) | 첫인상에서 캐릭터가 보여야 함. 카드 배치와 문구는 그대로 |
-| 방향광 | 1개 | 그림자용 해 1개 + 그림자 없는 보조광 1개 | 해가 카메라 쪽에 있으면 그림자가 물체 뒤로 숨어 떠 보임. 해를 왼쪽 앞으로 옮기고 반대쪽 면을 보조광으로 밝힘 |
+| 방향광 | 1개, 보조 역할 | 그림자용 해 1개 + 그림자 없는 보조광 1개. 해는 반구광과 비슷한 비중 | 해가 카메라 쪽에 있으면 그림자가 물체 뒤로 숨어 떠 보임. 해를 왼쪽 앞으로 옮기고 반대쪽 면을 보조광으로 밝힘. 밝기는 AP-4로 확인 |
+| 구경 자리 | M1의 바닥 밖 자리(z 4.55) 그대로 | 방 안 앞쪽 자리. 작동을 시작할 때 부품·가구·굳은 몸과 겹치지 않는 곳을 고름(`src/game/spectators.ts`, 단위 테스트) | 바닥 밖은 허공에 떠 보임. 방 안에 고정하면 부품에 박힘 |
+| 촛불 연기 | 따로 정하지 않음 | 먼지 풀을 같이 쓰고 색만 연기색 | InstancedMesh 두 개라는 상한을 지킴 |
+| 별 줄 간격 | HUD 배치 그대로 | 목표 칩의 별 칸 최소 폭 36 → 40px | M1에서 별 세 개가 옆 글자에 붙어 있던 결함 |
+| 2인 모드 타이머 안내 | HUD 배치 그대로 | 안내 문구를 한 줄로 | M1에서 스타일이 안쪽 글자까지 적용돼 세 줄로 쪼개지던 버그 |
+| M1 회전 검사(AC-19) | 그대로 | P2 회전값을 바로 읽지 않고 기다려서 읽음. 기대값은 같음 | P1만 기다린 뒤 P2를 읽어 한 프레임 어긋날 수 있었음. 60회 반복에서 입력이 빠진 적은 없고, 읽기가 빨랐던 것만 1회 |
 | AP-4 임계값 | 시작값 | 유지 | 룩 테스트(게임 빌드 화면과 같은 구성)에서 roomSatMean 0.461, roomVividShare 0.611, canvasLumaMean 198.7로 여유 있게 통과 확인 |
 
 ## 목표
@@ -163,7 +168,7 @@ art: {
 - 줄인 움직임: 애니메이션 없이 즉시 반영, 눈 뜬 채, 색종이·먼지 없음, squash 1, lift 0.
 - 스크린샷 멈춤: 연출 시계도 멈춤.
 - 1인 모드: P2 `visible: false`. 굳은 플레이어: 캐릭터 숨김, `frozen: true`. 시작 화면은 모드를 고르기 전이라 둘 다 보임.
-- 리플레이 건너뛰기: 이벤트를 처리하지 않아 새 연출이 생기지 않음.
+- 리플레이 건너뛰기: 이벤트를 처리하지 않아 새 연출이 생기지 않음(촛불 연기·할아버지 깜짝 튐 포함).
 - result를 떠날 때: 연출 비움, mood idle.
 
 ## 수용 기준
@@ -175,13 +180,13 @@ art: {
   - `git diff --quiet 09e60c2 -- src/sim tests/sim tests/fixtures/m1-solutions.ts` 종료 코드 0
   - `git status --porcelain -- src/sim tests/sim` 출력 없음
   - test:sim의 AC-5·7·9와 play의 AC-24 통과
-  - 다음 출력 없음: `grep -rnE "\.(setTranslation|setRotation|setLinvel|setAngvel|applyImpulse|applyTorqueImpulse|addForce|addTorque|wakeUp)\(" src --include=*.ts | grep -v "^src/sim/"`
+  - 다음 출력 없음: `grep -rnE "\.(setTranslation|setRotation|setLinvel|setAngvel|applyImpulse|applyTorqueImpulse|addForce|addTorque|wakeUp)\(" src --include="*.ts" | grep -v "^src/sim/"`
 - [ ] AP-3 기준선을 렌더 변경 전에 측정했습니다. `tests/fixtures/art-baseline.json`에 `"commit": "09e60c2"`, 지표 5개, `titleLumaMean`이 있고, 이 파일을 추가한 커밋의 `git show --stat`에 `src/` 변경이 없습니다.
 - [ ] AP-4 장면이 밝고 선명합니다(visual). `ART_METRICS {...}` 로그와 `artifacts/art/canvas-build.png`가 있고,
   - canvasLumaMean ≥ 170, canvasLumaP5 ≥ 80
   - roomSatMean ≥ 기준선 + 0.08, roomVividShare ≥ 기준선 + 0.10, roomLumaMean ≥ 기준선 − 5
 - [ ] AP-5 색의 출처가 하나입니다. 다음 세 명령의 출력이 비어 있습니다.
-  - `grep -rnE "#[0-9a-fA-F]{3}\b|#[0-9a-fA-F]{6}\b|0x[0-9a-fA-F]{6}\b" src --include=*.ts | grep -vE "^src/(sim/|render/palette\.ts)"`
+  - `grep -rnE "#[0-9a-fA-F]{3}\b|#[0-9a-fA-F]{6}\b|0x[0-9a-fA-F]{6}\b" src --include="*.ts" | grep -vE "^src/(sim/|render/palette\.ts)"`
   - `grep -rnE "\b(def|e|f|fx|tvDef)\.color\b" src/render src/game src/ui`
   - `grep -rniE "2b2233|6b5a7a|rgba\(30, ?22, ?38" src index.html`
   - CSS 변수 `--bg`, `--p1`, `--p2`가 `art.background`, 팔레트 P1색, P2색과 같습니다(테스트).
@@ -239,6 +244,7 @@ art: {
 | 묶음 | 파일 |
 |---|---|
 | 새 렌더 모듈 | `src/render/palette.ts`, `src/render/character.ts`, `src/render/room.ts`, `src/render/effects.ts` |
+| 새 게임 모듈 | `src/game/spectators.ts` |
 | 수정 | `src/render/meshes.ts`, `src/render/Stage.ts`, `src/core/Renderer.ts`, `src/game/Game.ts`, `src/vite-env.d.ts`, `src/styles.css`, `index.html`, `src/ui/Screens.ts`(필요할 때만) |
 | 테스트 | `tests/helpers/art-metrics.ts`, `tests/art-baseline.spec.ts`, `tests/fixtures/art-baseline.json`(0단계 커밋), `tests/helpers/game.ts`(공통 브라우저 도우미), `tests/helpers/ui-contrast.ts`(글자 대비), `tests/fixtures/art-stress.ts`, `tests/render/*.test.ts`, `tests/visual.spec.ts`, `tests/play.spec.ts`, `vitest.config.ts` |
 | 바꾸지 않음 | `src/sim/**`, `tests/sim/**`, `tests/fixtures/m1-solutions.ts`, `src/audio/**`, `src/input/**`, `src/game/{build,characters,session}.ts`, `package.json`, `package-lock.json`, `playwright.config.ts`, `.ax/**` |

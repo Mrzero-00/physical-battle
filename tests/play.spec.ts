@@ -6,7 +6,7 @@ import type { Layout } from '../src/sim/layout';
 import { loadRapier } from '../src/sim/rapier';
 import { simulate } from '../src/sim/run';
 import { M1_SOLUTIONS } from './fixtures/m1-solutions';
-import { closeup, collectErrors, diag, enterBuild, hold, loadLayout, openGame, recordRuns, runLog, sampleDiag, waitPhase, type Diag } from './helpers/game';
+import { closeup, collectErrors, diag, enterBuild, hold, loadLayout, openGame, recordRuns, runLog, sampleDiag, settleCamera, waitPhase, type Diag } from './helpers/game';
 import { colorHex, contrastOf, cssColor } from './helpers/ui-contrast';
 
 const SHOTS = 'artifacts/m1';
@@ -65,10 +65,10 @@ async function expectResultView(page: Page): Promise<void> {
     }
   };
   expectHeads(await diag(page));
-  await expect.poll(async () => (await diag(page)).camera.roomBounds.maxX, { message: 'AP-11 방이 결과 카드 왼쪽에 들어옴' }).toBeLessThan(card.x);
-  const settled = await diag(page);
+  const settled = await settleCamera(page);
   expectHeads(settled);
-  const { minX, minY, maxY } = settled.camera.roomBounds;
+  const { minX, maxX, minY, maxY } = settled.camera.roomBounds;
+  expect(maxX, 'AP-11 방이 결과 카드 왼쪽에 들어옴').toBeLessThan(card.x);
   expect(Math.min(minX, minY), 'AP-11 방이 화면 안').toBeGreaterThanOrEqual(0);
   expect(maxY, 'AP-11 방이 화면 안').toBeLessThanOrEqual(720);
 }
@@ -239,6 +239,15 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   const node = simulate(R, GOALS[0], solution('candle_out', 3));
   expect(node.hash).toBe(first.run?.hash);
 
+  await page.keyboard.press('KeyF');
+  await waitPhase(page, 'replay');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'result');
+  const skipped = await diag(page);
+  expect(skipped.replay, '건너뛴 리플레이도 같은 결과').toMatchObject({ hash: first.run?.hash, matches: true });
+  expect(skipped.art.props.candle, 'AP-12 건너뛴 리플레이').toBe('out');
+  expect(skipped.art.fx.active, 'AP-13 건너뛰면 새 연출이 없음').toBe(0);
+
   await page.keyboard.press('Space');
   await waitPhase(page, 'goal');
   expectCalm(await diag(page));
@@ -296,6 +305,7 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   await page.keyboard.press('Space');
   await waitPhase(page, 'summary');
   const summary = await diag(page);
+  expectCalm(summary);
   expect(summary.session.totalStars).toBeGreaterThanOrEqual(3);
   await expect(page.locator('#screen-summary tbody tr')).toHaveCount(3);
   await expectContrast(page, '.summary-table td', 4.5);

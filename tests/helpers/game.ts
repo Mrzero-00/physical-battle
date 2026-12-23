@@ -78,6 +78,24 @@ export async function sampleDiag(page: Page, ms: number, step: number): Promise<
   );
 }
 
+export async function settleCamera(page: Page): Promise<Diag> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        let last = Infinity;
+        const id = window.setInterval(() => {
+          const right = window.__THREE_GAME_DIAGNOSTICS__?.camera.roomBounds.maxX ?? Infinity;
+          const still = Math.abs(right - last) < 0.2;
+          last = right;
+          if (!still) return;
+          window.clearInterval(id);
+          resolve();
+        }, 200);
+      }),
+  );
+  return diag(page);
+}
+
 export async function recordRuns(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const log: { phase: string; tick: number; success: boolean; calls: number; moods: string[] }[] = [];

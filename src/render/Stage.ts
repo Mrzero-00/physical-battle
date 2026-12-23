@@ -64,7 +64,7 @@ const FIT_MARGIN = 0.35;
 const IMPACT_GAP = 0.15;
 const HOP_SECONDS = 0.7;
 const FAN_SPIN = 25;
-const RESULT_CARD_SPACE = 470;
+const RESULT_CARD_SPACE = 490;
 const RESULT_MARGIN = 20;
 const ROOM_POINTS: Vec3[] = [
   vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.minZ - 0.15),
@@ -317,7 +317,7 @@ export class Stage {
       const r = body.rotation();
       v.group.position.set(t.x, t.y, t.z);
       v.group.quaternion.set(r.x, r.y, r.z, r.w);
-      if (v.blades && e.deviceOn) v.blades.rotation.x += dt * FAN_SPIN;
+      if (v.blades && e.deviceOn && !this.reduced) v.blades.rotation.x += dt * FAN_SPIN;
     }
     const candle = sim.entities.find((e) => e.key === 'candle');
     if (candle) {
@@ -341,11 +341,11 @@ export class Stage {
     this.clearEffects();
   }
 
-  setProps(props: PropState): void {
+  setProps(props: PropState, quiet = false): void {
     const { candle, grandpa } = this.nodes;
-    if (props.candle && candle.flame.visible) this.effects.smoke(candle.flame.getWorldPosition(new THREE.Vector3()));
+    if (props.candle && candle.flame.visible && !quiet) this.effects.smoke(candle.flame.getWorldPosition(new THREE.Vector3()));
     if (!props.grandpa) this.hopLeft = 0;
-    else if (grandpa.closed.visible) this.hopLeft = HOP_SECONDS;
+    else if (grandpa.closed.visible && !quiet) this.hopLeft = HOP_SECONDS;
     showProps(this.nodes, props);
   }
 
@@ -360,7 +360,7 @@ export class Stage {
     this.effects.puff(position, strength);
   }
 
-  private clearEffects(): void {
+  clearEffects(): void {
     this.effects.clear();
     this.lastImpact.clear();
   }

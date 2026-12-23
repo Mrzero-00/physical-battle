@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
-import { PLAYER_COLORS, SCENE_COLORS } from '../src/render/palette';
+import { PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from '../src/render/palette';
 import baseline from './fixtures/art-baseline.json' with { type: 'json' };
 import { ART_STRESS } from './fixtures/art-stress';
 import { artMetrics, captureCanvas, pageLumaMean } from './helpers/art-metrics';
@@ -115,6 +115,7 @@ test('AP-4·AP-5·AP-15 화면이 밝고 선명하고, 화면 색이 팔레트�
   expect(await cssColor(page, '--bg'), 'AP-5 --bg').toBe(SCENE_COLORS.background);
   expect(await cssColor(page, '--p1'), 'AP-5 --p1').toBe(PLAYER_COLORS[0]);
   expect(await cssColor(page, '--p2'), 'AP-5 --p2').toBe(PLAYER_COLORS[1]);
+  expect(await cssColor(page, '--glow'), '+1 팝업 색').toBe(STATUS_COLORS.glow);
   expect(await page.locator('meta[name="theme-color"]').getAttribute('content'), 'AP-15 theme-color').toBe(SCENE_COLORS.background);
   await enterBuild(page, 1);
   await page.waitForTimeout(1200);

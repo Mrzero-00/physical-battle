@@ -174,7 +174,7 @@ export class CharacterRig {
       this.phase = 0;
       this.idleTime = 0;
     }
-    this.time += dt;
+    if (!reduced) this.time += dt;
     this.updateYaw(input);
     const face: FaceState = { mouth: 'smile', eyes: 'open', look: { y: 0, z: 0 } };
     let squash = 1;
@@ -186,7 +186,7 @@ export class CharacterRig {
     let lean = 0;
 
     if (mood === 'walk') {
-      this.phase += dt * 11;
+      if (!reduced) this.phase += dt * 11;
       const s = Math.sin(this.phase);
       const up = Math.abs(s);
       squash = 0.92 + 0.13 * up;

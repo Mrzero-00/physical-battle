@@ -7,6 +7,7 @@ import { CONFETTI_CAPACITY, DUST_CAPACITY, Effects } from '../../src/render/effe
 import { bodyGroup, partStyle } from '../../src/render/meshes';
 import { buildPropNodes, showProps } from '../../src/render/room';
 import { PARTS } from '../../src/sim/data/parts';
+import { PROPS } from '../../src/sim/data/room';
 
 function named(root: THREE.Object3D, name: string): THREE.Object3D {
   const node = root.getObjectByName(name);
@@ -60,6 +61,24 @@ describe('AP-13 연출 입자', () => {
     expect(fx.dust.active).toBe(0);
     fx.clear();
     expect(fx.active).toBe(0);
+  });
+
+  test('AP-13 색종이는 어느 목표에서든 절반 넘게 2.5초 이상 날리고 바닥에 남는다', () => {
+    const { candle, grandpa } = PROPS;
+    const goals = [{ ...candle.base, y: candle.base.y + candle.halfHeight * 2 }, grandpa.head, { x: -4.1, y: 0.35, z: 1.5 }];
+    for (const position of goals) {
+      const fx = new Effects();
+      fx.burst(position);
+      const pieces = fx.active;
+      expect(pieces).toBeGreaterThanOrEqual(80);
+      expect(pieces).toBeLessThanOrEqual(150);
+      for (let i = 0; i < 150; i++) fx.update(1 / 60);
+      const flying = fx.confetti.particles.filter((p) => p.alive && !p.landed).length;
+      expect(flying / pieces, JSON.stringify(position)).toBeGreaterThan(0.5);
+      for (let i = 0; i < 1800; i++) fx.update(1 / 60);
+      expect(fx.active / pieces, JSON.stringify(position)).toBeGreaterThan(0.7);
+      expect(fx.confetti.particles.filter((p) => p.alive && !p.landed)).toHaveLength(0);
+    }
   });
 
   test('AP-13 줄인 움직임이면 입자를 만들지 않는다', () => {

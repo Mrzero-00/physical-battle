@@ -16,6 +16,7 @@ import { Screens, type PlayerPanel, type ScreenName } from '../ui/Screens';
 import { BuildState } from './build';
 import { facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
 import { Session } from './session';
+import { SPECTATOR_HOMES, spectatorSpots } from './spectators';
 
 export type Phase = 'title' | 'goal' | 'build' | 'repair' | 'action' | 'result' | 'replay' | 'summary';
 
@@ -24,7 +25,6 @@ const HOLD_TO_RUN = 0.6;
 const MAX_TICKS_PER_FRAME = 16;
 const DT = 1 / TICK_RATE;
 const DUST_STRENGTH = 0.3;
-const SPECTATORS = [vec(-2.9, 0, 3.6), vec(-1.9, 0, 3.6)];
 const TITLE_SPOTS = [vec(-4.5, 0, 3.55), vec(4.6, 0, -3.25)];
 
 const SCREEN_FOR: Record<Phase, ScreenName> = {
@@ -55,6 +55,7 @@ export class Game {
   private build: BuildState = new BuildState(GOALS[0], 1);
   private characters: Character[] = [spawnCharacter(0), spawnCharacter(1)];
   private obstacles: Rect[] = obstaclesFor(GOALS[0]);
+  private spectators = SPECTATOR_HOMES;
   private buildTimeLeft = 0;
   private buildElapsed = 0;
   private goalCardLeft = GOAL_CARD_SECONDS;
@@ -154,6 +155,7 @@ export class Game {
     if (!this.session) return;
     this.session.goalIndex = index;
     if (this.session.finished) {
+      this.stage.clearEffects();
       this.screens.summary(this.session.records, this.session.totalStars());
       this.enterPhase('summary');
       return;
@@ -184,6 +186,7 @@ export class Game {
     this.preRunLayout = this.build.snapshot();
     this.preRunCharacters = this.characters.map((c) => ({ ...c }));
     this.disposeSim();
+    this.spectators = spectatorSpots(this.goal, this.build.layout);
     this.sim = new RunSim(this.R, this.goal, this.build.snapshot());
     this.stage.startRun(this.sim);
     this.acc = 0;
@@ -197,13 +200,13 @@ export class Game {
     this.enterPhase('action');
   }
 
-  private finishRun(replay: boolean): void {
+  private finishRun(replay: boolean, skipped = false): void {
     const sim = this.sim;
     if (!sim?.outcome) return;
     const outcome = sim.outcome;
     this.stage.syncRun(sim, 0);
     this.props = { ...sim.props };
-    this.stage.setProps(this.props);
+    this.stage.setProps(this.props, skipped);
     if (this.fanOn) {
       this.sfx.fanStop();
       this.fanOn = false;
@@ -410,7 +413,7 @@ export class Game {
     if (!sim) return;
     if (this.phase === 'replay' && this.anyRunPressed()) {
       while (!sim.finished) sim.step();
-      this.finishRun(true);
+      this.finishRun(true, true);
       return;
     }
     const slow = this.slowUntil !== null && sim.tick < this.slowUntil;
@@ -483,7 +486,7 @@ export class Game {
     const running = this.phase === 'action' || this.phase === 'replay' || this.phase === 'result';
     const title = this.phase === 'title';
     const views: CharacterView[] = this.characters.map((c, i) => {
-      const spot = title ? TITLE_SPOTS[i] : running ? SPECTATORS[i] : c;
+      const spot = title ? TITLE_SPOTS[i] : running ? this.spectators[i] : c;
       return {
         x: spot.x,
         z: spot.z,
