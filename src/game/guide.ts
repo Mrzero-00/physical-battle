@@ -66,6 +66,10 @@ export class Guide {
     this.progress = Array.from({ length: players }, () => ({ done: new Set(), shown: new Map(), walked: 0, rejected: false, puffLeft: 0 }));
   }
 
+  get placed(): boolean {
+    return this.progress.some((p) => p.done.has('place'));
+  }
+
   did(player: number, step: GuideStep): void {
     this.progress[player].done.add(step);
   }

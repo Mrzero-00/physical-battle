@@ -50,6 +50,7 @@ interface ThreeGameDiagnostics {
     hash: string | null;
     stars: number | null;
   } | null;
+  guide: { hints: (import('./game/guide').Hint | null)[]; path: 'loop' | 'line' | null; ghost: { x: number; y: number } | null };
   resultLock: number;
   replay: { active: boolean; hash: string | null; matches: boolean | null };
   clip: import('./game/clipStudio').ClipDiagnostics;

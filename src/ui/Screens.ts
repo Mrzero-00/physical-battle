@@ -1,12 +1,14 @@
-// 한국어 DOM 화면 (시작·참가 자리·목표 카드·빌드 HUD·작동 HUD·개입 안내·결과·클립 저장·세션 요약·이름표와 라벨)
+// 한국어 DOM 화면 (시작·참가 자리·목표 카드·빌드 HUD·작동 HUD·개입 안내·결과·클립 저장·세션 요약·이름표와 첫 판 안내·라벨)
 import { GAME_NAME } from '../brand';
 import { DEVICES, DEVICE_ORDER, keyNames, type DeviceId, type KeyAction } from '../input/devices';
 import type { GoalDef } from '../sim/data/goals';
 import { PARTS, POSES, type PartKind, type PoseKind } from '../sim/data/parts';
 import type { NudgeKind, NudgeRecord } from '../sim/nudge';
 import type { ChainStep, JudgeReason } from '../sim/run';
+import type { Hint } from '../game/guide';
 import { MAX_PLAYERS } from '../game/party';
 import type { GoalRecord } from '../game/session';
+import { inView, stackTags, type Box, type Size } from '../render/tagStack';
 
 export type ScreenName = 'title' | 'goal' | 'build' | 'action' | 'clip' | 'result' | 'summary' | 'none';
 
@@ -31,10 +33,11 @@ export interface PlayerPanel {
   state: 'place' | 'pick' | 'reject' | null;
 }
 
-export interface NameTag {
+export interface HeadTag {
   x: number;
   y: number;
-  lost: boolean;
+  name: string;
+  hint: Hint | null;
 }
 
 export interface HelperView {
@@ -106,6 +109,10 @@ function keyCaps(names: string[]): string {
   return names.map((n) => `<kbd>${esc(n)}</kbd>`).join('');
 }
 
+function guideHtml({ text, keys, pad }: Hint): string {
+  return `<span class="guide${pad ? ' pad' : ''}">${keyCaps(keys)}${esc(text)}</span>`;
+}
+
 function starConditions(goal: GoalDef): string[] {
   return ['목표 달성', `연쇄 ${goal.stepTarget}단계 이상`, goal.bonus.label];
 }
@@ -148,7 +155,11 @@ export class Screens {
   private readonly labels: HTMLElement;
   private readonly grandpaLabel: HTMLElement;
   private readonly breakLabel: HTMLElement;
-  private readonly nameTags: HTMLElement[] = [];
+  private readonly headTags: HTMLElement[] = [];
+  private readonly tagSizes: Size[] = [];
+  private lifted: boolean[] = [];
+  private walls: Box[] | null = null;
+  private view: Size | null = null;
   private readonly loading: HTMLElement;
   private cache = new Map<string, string>();
   private devices: DeviceId[] = [];
@@ -178,11 +189,12 @@ export class Screens {
     this.breakLabel.textContent = '여기서 끊겼어요';
     for (let i = 1; i <= MAX_PLAYERS; i++) {
       const tag = document.createElement('div');
-      tag.className = `name-tag p${i}`;
+      tag.className = `head-tag p${i}`;
       tag.hidden = true;
-      this.nameTags.push(tag);
+      this.headTags.push(tag);
     }
-    this.labels.append(this.grandpaLabel, this.breakLabel, ...this.nameTags);
+    this.labels.append(this.grandpaLabel, this.breakLabel, ...this.headTags);
+    window.addEventListener('resize', this.forgetSizes);
     this.buildSkeletons();
   }
 
@@ -274,14 +286,30 @@ export class Screens {
     target.innerHTML = html;
   }
 
+  private setWall(target: HTMLElement, key: string, text: string): void {
+    if (this.cache.get(key) !== text) this.walls = null;
+    this.setText(target, key, text);
+  }
+
   private setText(target: HTMLElement, key: string, text: string): void {
     if (this.cache.get(key) === text) return;
     this.cache.set(key, text);
     target.textContent = text;
   }
 
+  dispose(): void {
+    window.removeEventListener('resize', this.forgetSizes);
+  }
+
+  private readonly forgetSizes = () => {
+    this.view = null;
+    this.walls = null;
+    this.tagSizes.length = 0;
+  };
+
   show(name: ScreenName): void {
     for (const [key, section] of Object.entries(this.sections)) section.hidden = key !== name;
+    this.walls = null;
   }
 
   setDevices(devices: DeviceId[]): void {
@@ -331,7 +359,7 @@ export class Screens {
     this.setText(this.ref('build', 'b-title'), 'b-title', goal.title);
     this.setHtml(this.ref('build', 'b-stars'), 'b-stars', starConditions(goal).map((t, i) => `<li><span class="star-icons">${'★'.repeat(i + 1)}</span>${esc(t)}</li>`).join(''));
     this.setText(this.ref('build', 'b-label'), 'b-label', label);
-    this.setText(this.ref('build', 'b-time'), 'b-time', `${Math.max(0, Math.ceil(secondsLeft))}`);
+    this.setWall(this.ref('build', 'b-time'), 'b-time', `${Math.max(0, Math.ceil(secondsLeft))}`);
     this.setText(this.ref('build', 'b-keys'), 'b-keys', `${keyNames(this.devices, 'run').join(' · ')} 길게: 작동!`);
     this.ref('build', 'b-gauge').style.width = `${Math.round(Math.min(1, gauge) * 100)}%`;
     this.setHtml(this.ref('build', 'b-tray'), 'b-tray', budgetChips(goal, left));
@@ -357,7 +385,9 @@ export class Screens {
     this.setHtml(this.ref('action', 'a-chain'), 'a-chain', chainChips(view.chain, view.nudges));
     this.setHtml(this.ref('action', 'a-helpers'), 'a-helpers', view.helpers.map((h, i) => this.helper(h, i)).join(''));
     const last = view.lastChance;
-    this.ref('action', 'a-last').hidden = !last;
+    const box = this.ref('action', 'a-last');
+    if (box.hidden === Boolean(last)) this.walls = null;
+    box.hidden = !last;
     if (!last) return;
     this.setText(this.ref('action', 'a-seconds'), 'a-seconds', String(last.seconds));
     this.setHtml(this.ref('action', 'a-stop'), 'a-stop', `그만하기 ${keyCaps(last.stop)} 길게`);
@@ -431,14 +461,35 @@ export class Screens {
     this.grandpaLabel.classList.toggle('awake', awake);
   }
 
-  setNameTags(tags: (NameTag | null)[]): void {
-    this.nameTags.forEach((node, i) => {
+  setHeadTags(tags: (HeadTag | null)[]): void {
+    this.view ??= { width: this.labels.clientWidth, height: this.labels.clientHeight };
+    const { view } = this;
+    const wanted = this.headTags.map((node, i) => {
       const tag = tags[i];
-      node.hidden = !tag;
-      if (!tag) return;
-      this.setText(node, `tag-${i}`, `P${i + 1}${tag.lost ? ' 연결 끊김' : ''}`);
-      node.style.transform = `translate(${tag.x}px, ${tag.y}px) translate(-50%, -100%)`;
+      node.hidden = !tag || !inView(tag, view);
+      if (!tag || node.hidden) return null;
+      const html = `${esc(tag.name)}${tag.hint ? guideHtml(tag.hint) : ''}`;
+      if (this.cache.get(`tag-${i}`) !== html) delete this.tagSizes[i];
+      this.setHtml(node, `tag-${i}`, html);
+      node.classList.toggle('name-tag', tag.name !== '');
+      this.tagSizes[i] ??= { width: node.offsetWidth, height: node.offsetHeight };
+      const { width, height } = this.tagSizes[i];
+      return { x: tag.x - width / 2, y: tag.y - height, width, height };
     });
+    this.walls ??= this.measureWalls();
+    const boxes = stackTags(wanted, view, this.walls, this.lifted);
+    this.lifted = boxes.map((box, i) => box !== null && box.y !== wanted[i]?.y);
+    boxes.forEach((box, i) => {
+      if (box) this.headTags[i].style.transform = `translate(${box.x}px, ${box.y}px)`;
+    });
+  }
+
+  private measureWalls(): Box[] {
+    const origin = this.labels.getBoundingClientRect();
+    return [el(this.sections.build, '.timer-box'), this.ref('action', 'a-last')]
+      .map((node) => node.getBoundingClientRect())
+      .filter((r) => r.width > 0)
+      .map(({ x, y, width, height }) => ({ x: x - origin.x, y: y - origin.y, width, height }));
   }
 
   setBreak(pos: { x: number; y: number } | null): void {

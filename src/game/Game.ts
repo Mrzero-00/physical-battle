@@ -1,4 +1,4 @@
-// 게임 본체 (참가·단계 흐름·빌드·작동·개입·리플레이·클립·세션·진단·테스트 훅)
+// 게임 본체 (참가·단계 흐름·빌드·작동·개입·첫 판 안내·리플레이·클립·세션·진단·테스트 훅)
 import { Sfx } from '../audio/Sfx';
 import { Loop } from '../core/Loop';
 import { DEVICES, DEVICE_ORDER, keyNames, type DeviceId } from '../input/devices';
@@ -15,15 +15,17 @@ import { add, vec, yawCos, yawSin } from '../sim/math';
 import type { NudgeKind, NudgeRecord, NudgeResult } from '../sim/nudge';
 import { loadRapier, type Rapier } from '../sim/rapier';
 import { RunSim, SLOW_MO_TICKS, TICK_RATE, type PropState, type RunOutcome, type SimEvent } from '../sim/run';
-import { NUDGES, Screens, helpLine, reasonLine, type HelperView, type NameTag, type PlayerPanel, type ScreenName } from '../ui/Screens';
+import { NUDGES, Screens, helpLine, reasonLine, type HeadTag, type HelperView, type PlayerPanel, type ScreenName } from '../ui/Screens';
 import { BuildState } from './build';
 import { faceToward, facingRot, facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
 import { CARD_SECONDS, SLOW_MO_RATE, paceAt, planClip } from './clipPlan';
 import { ClipStudio, type ClipProblem } from './clipStudio';
-import { MAX_PLAYERS, keepLastUsed, quickRoster, rosterDevices, slotConnected, takeOver, updateLobby, type Slot } from './party';
+import { Guide, type GuideScene, type Hint } from './guide';
+import { MAX_PLAYERS, keepLastUsed, lastUsed, quickRoster, rosterDevices, slotConnected, takeOver, updateLobby, type Slot } from './party';
 import { ResultKeys } from './resultKeys';
 import { Session } from './session';
 import { SPECTATOR_HOMES, TITLE_SPOTS, spectatorSpots } from './spectators';
+import { ghostStep, traceStarter, type StarterPath } from './starterPath';
 
 export type Phase = 'title' | 'goal' | 'build' | 'repair' | 'action' | 'result' | 'replay' | 'clip' | 'summary';
 
@@ -97,6 +99,9 @@ export class Game {
   private roster: Slot[] = [];
   private hopLeft = perPlayer(() => 0);
   private session: Session | null = null;
+  private guide = new Guide(1);
+  private hints: (Hint | null)[] = [];
+  private starterPath: StarterPath | null = null;
   private goal: GoalDef = GOALS[0];
   private build: BuildState = new BuildState(GOALS[0], 1);
   private characters: Character[] = perPlayer(spawnCharacter);
@@ -183,6 +188,7 @@ export class Game {
   dispose(): void {
     this.loop.stop();
     this.input.dispose();
+    this.screens.dispose();
     this.sim?.dispose();
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.unlockAudio);
@@ -230,6 +236,7 @@ export class Game {
     this.mode = this.roster.length;
     this.input.forgetUse();
     this.session = new Session(this.mode);
+    this.guide = new Guide(this.mode);
     return this.session;
   }
 
@@ -250,6 +257,10 @@ export class Game {
     this.characters = perPlayer(spawnCharacter);
     this.obstacles = obstaclesFor(this.goal);
     this.stage.setGoal(this.goal);
+    if (index === 0 && this.R && !this.starterPath) {
+      this.starterPath = traceStarter(this.R, this.goal);
+      this.stage.buildPath(this.goal.starter.kind, this.starterPath.dots);
+    }
     this.stage.setBreakMarker(null);
     this.outcome = null;
     this.goalCardLeft = GOAL_CARD_SECONDS;
@@ -499,6 +510,7 @@ export class Game {
       else if (this.phase === 'result') this.updateResult(dt);
       else if (this.phase === 'summary') this.updateSummary();
     }
+    this.hints = this.session ? this.guide.update(this.paused ? 0 : dt, this.guideScene(this.session.goalIndex)) : [];
     this.syncVisuals(this.paused ? 0 : dt);
     this.publishDiagnostics();
   }
@@ -554,11 +566,13 @@ export class Game {
       const intent = this.input.intent(i);
       const c = this.characters[i];
       const p = this.build.players[i];
-      this.moving[i] = !p.pose && moveCharacter(c, intent, dt, this.obstacles);
+      this.moving[i] = !p.pose && this.walk(i, dt);
       this.touched[i] = this.moving[i] || intent.action || intent.rotLeft || intent.rotRight || intent.cycle || intent.freeze;
-      if (intent.rotLeft) this.build.rotate(i, -1);
-      if (intent.rotRight) this.build.rotate(i, 1);
+      if (intent.rotLeft && this.build.rotate(i, -1) === 'rotate') this.guide.did(i, 'rotate');
+      if (intent.rotRight && this.build.rotate(i, 1) === 'rotate') this.guide.did(i, 'rotate');
+      const { kind } = p;
       if (intent.cycle) this.build.cycle(i);
+      if (p.kind !== kind) this.guide.did(i, 'cycle');
       if (intent.freeze) {
         const result = this.build.freeze(i, c);
         if (result.feedback === 'freeze') {
@@ -567,9 +581,12 @@ export class Game {
             c.z = result.snapped.z;
           }
           this.session.current.freezes += 1;
+          this.guide.did(i, 'freeze');
           this.sfx.place('freeze');
-        } else if (result.feedback === 'unfreeze') this.sfx.place('pick');
-        else this.sfx.place('reject');
+        } else if (result.feedback === 'unfreeze') {
+          this.guide.did(i, 'release');
+          this.sfx.place('pick');
+        } else this.sfx.place('reject');
       }
       this.build.updateGhost(i, c);
       this.holdTime[i] = intent.runHeld ? this.holdTime[i] + dt : 0;
@@ -578,15 +595,63 @@ export class Game {
       if (!this.input.intent(i).action) continue;
       const feedback = this.build.act(i);
       if (feedback === 'place') {
+        this.guide.did(i, 'place');
         this.sfx.place('place');
         if (this.session.current.firstPlaceSeconds === null) this.session.current.firstPlaceSeconds = this.buildElapsed;
       } else if (feedback === 'pick') this.sfx.place('pick');
-      else this.sfx.place('reject');
+      else {
+        this.guide.rejected(i);
+        this.sfx.place('reject');
+      }
     }
     for (let i = 0; i < this.mode; i++) this.build.updateGhost(i, this.characters[i]);
     const gauge = this.holdGauge();
     this.screens.build(this.goal, this.phase === 'repair' ? '수리' : '빌드', this.buildTimeLeft, gauge, (k) => this.build.budget(k), this.playerPanels());
+    if (gauge >= 1) this.guide.ranByHand();
     if (gauge >= 1 || this.buildTimeLeft <= 0) this.startAction();
+  }
+
+  private walk(player: number, dt: number): boolean {
+    const c = this.characters[player];
+    const { x, z } = c;
+    const moved = moveCharacter(c, this.input.intent(player), dt, this.obstacles);
+    this.guide.walked(player, Math.hypot(c.x - x, c.z - z));
+    return moved;
+  }
+
+  private guideScene(goalIndex: number): GuideScene {
+    const { placements, bodies } = this.build.layout;
+    return {
+      phase: this.phase,
+      goalIndex,
+      kindsLeft: budgetKinds(this.goal).filter((k) => this.build.budget(k) > 0).length,
+      pieces: placements.length + bodies.length,
+      secondsLeft: this.buildTimeLeft,
+      lastChance: this.lastSeconds > 0,
+      seats: this.build.players.map(({ kind, ghost }, i) => {
+        const partsLeft = kind ? this.build.budget(kind) : 0;
+        return {
+          device: lastUsed(this.roster[i]?.devices.filter(this.isConnected) ?? [], (d) => this.input.usedAt(d)),
+          releasePresses: this.build.pressesToRelease(i, this.characters[i]),
+          partsLeft,
+          badSpot: ghost?.state === 'reject' && partsLeft > 0,
+          nudge: this.aims[i]?.result ?? null,
+        };
+      }),
+    };
+  }
+
+  private pathState(): 'loop' | 'line' | null {
+    if (this.phase !== 'build' || this.session?.goalIndex !== 0) return null;
+    return this.guide.placed ? 'line' : 'loop';
+  }
+
+  private showPath(): void {
+    const path = this.starterPath;
+    if (!path) return;
+    const state = this.pathState();
+    const at = this.reducedMotion ? path.steps[path.stop] : ghostStep(path, this.buildElapsed);
+    this.stage.showPath(state === 'loop' ? at : null, state !== null);
   }
 
   private playerPanels(): PlayerPanel[] {
@@ -722,7 +787,7 @@ export class Game {
       const intent = this.input.intent(i);
       this.holdTime[i] = this.lastSeconds > 0 && intent.runHeld ? this.holdTime[i] + dt : 0;
       if (this.build.players[i].pose) continue;
-      this.moving[i] = moveCharacter(this.characters[i], intent, dt, this.obstacles);
+      this.moving[i] = this.walk(i, dt);
       const kind = intent.action ? 'puff' : intent.freeze ? 'stomp' : intent.cycle && this.hasCat ? 'clap' : null;
       if (kind && !this.acting[i].kind) this.tryNudge(sim, i, kind);
     }
@@ -822,6 +887,7 @@ export class Game {
         this.screens.popup({ x: x + 48, y }, '냐앙!');
       } else if (e.type === 'nudge') {
         this.showAct(e.nudge.player, e.nudge.kind, e.nudge.rot);
+        if (this.phase === 'action') this.guide.did(e.nudge.player, 'puff');
         if (this.phase === 'action' && this.R && this.preRunLayout) this.baseline ??= new RunSim(this.R, this.goal, cloneLayout(this.preRunLayout));
       } else if (e.type === 'foul') {
         this.sfx.whistle();
@@ -884,20 +950,23 @@ export class Game {
     });
     this.stage.setCharacters(views);
     this.stage.setGlow((this.phase === 'goal' || building) && !this.reducedMotion);
+    this.showPath();
     this.stage.update(dt);
-    this.screens.setNameTags(perPlayer((i) => this.nameTag(i)));
+    this.screens.setHeadTags(perPlayer((i) => this.headTag(i)));
     const awake = (this.phase === 'action' || this.phase === 'replay' || this.phase === 'result') && this.props.grandpa;
     this.screens.setGrandpa(this.phase === 'title' ? null : this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake);
     this.screens.setBreak(this.phase === 'result' ? this.stage.breakLabelPoint() : null);
   }
 
-  private nameTag(player: number): NameTag | null {
+  private headTag(player: number): HeadTag | null {
     const slot = this.roster[player];
     if (!slot) return null;
     const lost = !slotConnected(slot, this.isConnected);
-    if (this.phase !== 'title' && this.mode < 2 && !lost) return null;
+    const named = this.phase === 'title' || this.mode > 1 || lost;
+    const hint = this.hints[player] ?? null;
+    if (!named && !hint) return null;
     const point = this.stage.tagPoint(player);
-    return point && { ...point, lost };
+    return point && { ...point, name: named ? `P${player + 1}${lost ? ' 연결 끊김' : ''}` : '', hint };
   }
 
   private moodOf(player: number): Mood {
@@ -990,6 +1059,7 @@ export class Game {
               stars: this.resultStars,
             }
           : null,
+      guide: { hints: this.hints, path: this.pathState(), ghost: this.stage.pathPoint() },
       resultLock: this.phase === 'result' ? this.resultKeys.lock : 0,
       replay: { ...this.replayState },
       clip: this.clips.diagnostics(this.phase === 'clip' ? this.stage.targetPoint(this.goal.target) : null),

@@ -778,7 +778,7 @@ kbd {
   animation: rise 1.1s ease-out forwards;
 }
 
-.name-tag {
+.head-tag {
   position: absolute;
   top: 0;
   left: 0;
@@ -786,9 +786,37 @@ kbd {
   border: 3px solid var(--player);
   border-radius: 999px;
   background: #fff;
-  font-size: 13px;
+  font-size: max(13px, 1.8vh);
   font-weight: 900;
   white-space: nowrap;
+}
+
+.guide {
+  font-size: max(16px, 2.2vh);
+}
+
+.name-tag .guide {
+  margin-left: 0.4em;
+}
+
+.guide kbd {
+  min-width: 1.7em;
+  margin: 0 3px 0 0;
+  padding: 1px 6px 2px;
+  border-radius: 7px;
+  background: var(--ink);
+  box-shadow: 0 2px 0 rgba(43, 37, 64, 0.35);
+  color: #fff;
+  font-size: 1em;
+  text-align: center;
+}
+
+.guide.pad kbd {
+  border-radius: 999px;
+}
+
+.guide kbd:last-of-type {
+  margin-right: 6px;
 }
 
 @keyframes rise {

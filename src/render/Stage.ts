@@ -1,4 +1,4 @@
-// 거실 디오라마 장면 (카메라·조명·방·소품·배치·고스트·캐릭터·이름표 위치·연출·작동 동기화)
+// 거실 디오라마 장면 (카메라·조명·방·소품·배치·고스트·시작 물체의 길·캐릭터·이름표 위치·연출·작동 동기화)
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createRenderer } from '../core/Renderer';
@@ -6,13 +6,13 @@ import type { GoalDef, TargetProp } from '../sim/data/goals';
 import { PARTS, POSES, type PartKind, type PoseKind } from '../sim/data/parts';
 import { PROPS, ROOM } from '../sim/data/room';
 import { gridPosition, type Layout } from '../sim/layout';
-import { vec, type Vec3 } from '../sim/math';
+import { vec, type Quat, type Vec3 } from '../sim/math';
 import type { PropState, RunSim } from '../sim/run';
 import { CharacterRig, type Mood } from './character';
 import { Effects } from './effects';
 import { bodyGroup, cachedGeometry, fixtureGroup, ghostMaterial, mergePainted, paintedMaterial, partStyle, placeGroup, poseStyle, setFace, solidGroup } from './meshes';
 import { CLIP_CARD, CLIP_SIZE, fitClip } from './clipOverlay';
-import { LIGHT_COLORS, LIGHT_LEVELS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from './palette';
+import { LIGHT_COLORS, LIGHT_LEVELS, PART_COLORS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from './palette';
 import { buildPropNodes, candleDishGeometry, furniturePieces, roomShellGeometry, showProps, type PropNodes } from './room';
 
 export type CameraMode = 'title' | 'overview' | 'action' | 'follow' | 'clip' | 'result';
@@ -87,6 +87,9 @@ const HELMET_DROP = 0.17;
 const HELMET_ABOVE_EYES = 0.16;
 const HEAD_RADIUS = 0.32;
 const HEAD_ROOM = 1.5;
+const GHOST_OPACITY = 0.6;
+const DOT_OPACITY = 0.45;
+const DOT_RADIUS = 0.05;
 const ROOM_POINTS: Vec3[] = [
   vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.minZ - 0.15),
   vec(ROOM.maxX, ROOM.wallHeight, ROOM.minZ - 0.15),
@@ -172,6 +175,8 @@ export class Stage {
   private layoutPoses: (THREE.Object3D | null)[] = PLAYER_COLORS.map(() => null);
   private runVisuals: RunVisual[] = [];
   private starterGroup: THREE.Group | null = null;
+  private pathBall: THREE.Group | null = null;
+  private pathDots: THREE.InstancedMesh | null = null;
   private overviewTarget = BASE_TARGET.clone();
   private resultTarget = BASE_TARGET.clone();
   private focus = BASE_TARGET.clone();
@@ -323,6 +328,38 @@ export class Stage {
     holder.rotation.y = (view.rot * Math.PI) / 12;
     holder.add(pad);
     group.add(solidGroup(def, partStyle(view.kind), origin, view.rot, ghostMaterialFor(tint)), holder);
+  }
+
+  buildPath(kind: PartKind, dots: Vec3[]): void {
+    const ball = bodyGroup(PARTS[kind].bodies[0], partStyle(kind));
+    const faded = paintedMaterial().clone();
+    faded.transparent = true;
+    faded.opacity = GHOST_OPACITY;
+    ball.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.material = faded;
+      o.castShadow = false;
+    });
+    const color = new THREE.MeshBasicMaterial({ color: PART_COLORS[kind].main, transparent: true, opacity: DOT_OPACITY, depthWrite: false });
+    const line = new THREE.InstancedMesh(new THREE.SphereGeometry(DOT_RADIUS, 10, 8), color, dots.length);
+    dots.forEach(({ x, y, z }, i) => line.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, y, z)));
+    this.pathBall = ball;
+    this.pathDots = line;
+    this.showPath(null, false);
+    this.scene.add(ball, line);
+  }
+
+  showPath(at: { position: Vec3; rotation: Quat } | null, dots: boolean): void {
+    if (!this.pathBall || !this.pathDots) return;
+    this.pathDots.visible = dots;
+    this.pathBall.visible = at !== null;
+    if (!at) return;
+    this.pathBall.position.set(at.position.x, at.position.y, at.position.z);
+    this.pathBall.quaternion.set(at.rotation.x, at.rotation.y, at.rotation.z, at.rotation.w);
+  }
+
+  pathPoint(): ScreenPoint | null {
+    return this.pathBall?.visible ? this.project(this.pathBall.position) : null;
   }
 
   setCharacters(views: CharacterView[]): void {
