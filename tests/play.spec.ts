@@ -340,7 +340,7 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
   expect(rested.art.characters[0].faceCamera, 'AP-10 카메라 보기').toBeGreaterThanOrEqual(0.7);
   const spot = (d: Diag) => [d.players[0].ghost?.gx, d.players[0].ghost?.gz];
   expect(spot(rested), 'AP-10 고스트는 그대로').toEqual(spot(stopped));
-  await closeup(page, `${ART}/faces.png`, [0, 1], 800, 450);
+  await closeup(page, `${ART}/faces.png`, [0, 1], 900, 660);
 
   await page.waitForTimeout(Math.max(0, 8000 - (Date.now() - started)));
   for (const c of (await diag(page)).art.characters) {
