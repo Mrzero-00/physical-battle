@@ -8,7 +8,7 @@ import type { ChainStep, JudgeReason } from '../sim/run';
 import type { Hint } from '../game/guide';
 import { MAX_PLAYERS } from '../game/party';
 import type { GoalRecord } from '../game/session';
-import { inView, stackTags, type Box, type Size } from '../render/tagStack';
+import { TagStack, inView, type Box, type Size } from '../render/tagStack';
 
 export type ScreenName = 'title' | 'goal' | 'build' | 'action' | 'clip' | 'result' | 'summary' | 'none';
 
@@ -159,7 +159,7 @@ export class Screens {
   private readonly breakLabel: HTMLElement;
   private readonly headTags: HTMLElement[] = [];
   private readonly tagSizes: Size[] = [];
-  private lifted: boolean[] = [];
+  private readonly tagStack = new TagStack();
   private walls: Box[] | null = null;
   private view: Size | null = null;
   private readonly loading: HTMLElement;
@@ -479,9 +479,7 @@ export class Screens {
       return { x: tag.x - width / 2, y: tag.y - height, width, height };
     });
     this.walls ??= this.measureWalls();
-    const boxes = stackTags(wanted, view, this.walls, this.lifted);
-    this.lifted = boxes.map((box, i) => box !== null && box.y !== wanted[i]?.y);
-    boxes.forEach((box, i) => {
+    this.tagStack.place(wanted, view, this.walls).forEach((box, i) => {
       if (box) this.headTags[i].style.transform = `translate(${box.x}px, ${box.y}px)`;
     });
   }

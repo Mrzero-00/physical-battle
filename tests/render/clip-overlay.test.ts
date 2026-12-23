@@ -1,7 +1,8 @@
 // CL-6·CL-8·GD-8 클립 화면 테스트 (글자 크기·자리·대비·이름표 겹침·깜빡임·줄바꿈, 카메라 맞춤)
 import { describe, expect, test } from 'vitest';
-import { CLIP_CARD, CLIP_SIZE, fitClip, layoutClip, type ClipView, type Plate } from '../../src/render/clipOverlay';
+import { CLIP_CARD, CLIP_SIZE, fitClip, layoutClip, type ClipView, type Label, type Plate } from '../../src/render/clipOverlay';
 import { CLIP_COLORS, PLAYER_COLORS } from '../../src/render/palette';
+import { inView } from '../../src/render/tagStack';
 import { REASON_TEXT } from '../../src/ui/Screens';
 
 const measure = (text: string, size: number) => [...text].reduce((sum, c) => sum + (/[가-힣★]/.test(c) ? 0.92 : c === ' ' ? 0.3 : 0.62), 0) * size;
@@ -114,6 +115,12 @@ describe('CL-8 작동 부분의 글자', () => {
     expect([at(900, 300), at(600, 590), at(100, 60)]).toEqual([true, false, false]);
   });
 
+  test('할아버지의 소리는 화면 끝에 걸려 미끄러져도 보인다', () => {
+    const labels = new Map<string, Label>();
+    const shown = [1275, 1245, 1215].map((x, f) => texts(layoutClip({ ...RUN, grandpa: { x, y: 400, awake: false } }, measure, f / 60, labels)).some((t) => t.text === 'Zzz'));
+    expect(shown).toEqual([true, true, true]);
+  });
+
   test('할아버지의 소리는 바로 옆 사람의 이름표나 머리를 덮으면 뺀다', () => {
     const shown = (head: { x: number; y: number }, solo = false) => texts(layout({ heads: [head], solo, grandpa: { x: 900, y: 300, awake: true } })).map((t) => t.text);
     for (const [y, what] of [[330, '이름표'], [250, '머리']] as const) {
@@ -131,11 +138,16 @@ describe('CL-8 작동 부분의 글자', () => {
     for (const [x, y, plate] of [[200, 120, '목표'], [1160, 130, '단계'], [90, 700, '게임 이름'], [640, 660, '개입 문구']] as const) expect(names(x, y), plate).toEqual(['P2']);
   });
 
+  test('위로 쌓은 자리만 가려지면 머리 바로 위에 두고, 거기에 다른 이름표가 있으면 뺀다', () => {
+    const row = (y: number, xs: number[]) => layout({ heads: xs.map((x) => ({ x, y })) }).filter((p) => p.runs[0].size === 36).map((p) => [p.runs[0].text, Math.round(y - p.y)]);
+    expect([row(160, [200, 230, 290]), row(200, [200, 230, 330, 340])]).toEqual([[['P1', 55], ['P3', 55]], [['P1', 55], ['P3', 55]]]);
+  });
+
   test('가려졌던 글자는 제 높이보다 멀리 벗어난 지 1초가 지나야 돌아와서 깜빡이지 않는다', () => {
-    const covered = new Map<string, number>();
+    const labels = new Map<string, Label>();
     const [under, near, free, away, beside] = [[200, 120], [200, 170], [640, 300], [400, 500], [900, 250]].map(([x, y]) => ({ x, y }));
     const at = (seconds: number, p1: typeof free, p2 = away, awake = false) =>
-      texts(layoutClip({ ...RUN, heads: [p1, p2], grandpa: { x: 900, y: 300, awake } }, measure, seconds, covered)).map((t) => t.text).filter((t) => /^(P\d|Zzz|!)$/.test(t)).join(' ');
+      texts(layoutClip({ ...RUN, heads: [p1, p2], grandpa: { x: 900, y: 300, awake } }, measure, seconds, labels)).map((t) => t.text).filter((t) => /^(P\d|Zzz|!)$/.test(t)).join(' ');
     expect(at(0, near), '가려진 적이 없으면 판 가까이에서도 보임').toBe('P1 P2 Zzz');
     expect(at(0.2, under)).toBe('P2 Zzz');
     expect(at(1.1, free), '0.9초').toBe('P2 Zzz');
@@ -146,6 +158,54 @@ describe('CL-8 작동 부분의 글자', () => {
     expect([at(3, under), at(3.9, near), at(4.5, near), at(5.4, free), at(5.5, free)], '빠진 동안 판에서 제 높이 안쪽이면 벗어난 것이 아님').toEqual(['P2 Zzz', 'P2 Zzz', 'P2 Zzz', 'P2 Zzz', 'P1 P2 Zzz']);
     expect([at(6, free, beside), at(6.5, free)], '옆 사람에게 가려진 소리').toEqual(['P1 P2', 'P1 P2']);
     expect(at(6.6, free, away, true), '깨어난 순간의 소리는 다른 글자라 바로 보임').toBe('P1 P2 !');
+  });
+});
+
+describe('GD-8 이름표가 튀지 않는다', () => {
+  const nameOf = (plates: Plate[], player: number) => plates.find((p) => p.runs[0].text === `P${player + 1}`);
+
+  test('한 프레임에 15px 넘게 옮겨야 하면 뺐다가 1초 뒤 새 자리에 보여 준다', () => {
+    const labels = new Map<string, Label>();
+    const tag = (seconds: number, x: number) => nameOf(layoutClip({ ...RUN, heads: [{ x: 640, y: 300 }, { x, y: 300 }] }, measure, seconds, labels), 1);
+    const up = Array.from({ length: 13 }, (_, f) => 300 - (tag(f / 60, 820 - f * 15)?.y ?? NaN));
+    const steps = up.slice(1).map((v, f) => v - up[f]);
+    expect([up[12] - up[0] > 50, Math.min(...steps) >= 0, Math.max(...steps) > 10, Math.max(...steps) <= 15], '한 프레임에 15px씩 다가오면 사라지지 않고 서서히 올라감').toEqual([true, true, true, true]);
+    expect([tag(0.3, 900), tag(1.2, 900), tag(1.3, 900)].map((t) => t && 300 - t.y), '갑자기 멀어지면').toEqual([undefined, undefined, up[0]]);
+  });
+
+  test('카메라가 어디서 어떻게 당기든, 보이는 이름표는 머리에서 본 자리가 한 프레임에 15px 넘게 바뀌지 않는다', () => {
+    let seed = 3;
+    const random = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+    let [shown, hidden, climbed] = [0, 0, 0];
+    for (let n = 0; n < 200; n++) {
+      const spots = [0, 1, 2, 3].map(() => ({ x: (random() - 0.5) * 260, y: (random() - 0.5) * 160 }));
+      const middle = { x: 300 + random() * 680, y: 40 + random() * 560 };
+      const labels = new Map<string, Label>();
+      const was: ({ x: number; y: number } | null)[] = [null, null, null, null];
+      const left = was.map(() => -Infinity);
+      for (let f = 0; f < 180; f++) {
+        const zoom = 1.45 - 0.45 * Math.cos((f / 90) * Math.PI);
+        const heads = spots.map((s) => ({ x: middle.x + s.x * zoom, y: middle.y + s.y * zoom }));
+        const plates = layoutClip({ ...RUN, heads }, measure, f / 60, labels);
+        heads.forEach((head, i) => {
+          if (!inView(head, CLIP_SIZE)) {
+            [was[i], left[i]] = [null, -Infinity];
+            return;
+          }
+          const plate = nameOf(plates, i);
+          const now = plate ? { x: plate.x - head.x, y: plate.y - head.y } : null;
+          const before = was[i];
+          if (now && before) expect(Math.hypot(now.x - before.x, now.y - before.y), `${n}번째 배치 ${f}번째 프레임 P${i + 1}`).toBeLessThanOrEqual(15);
+          if (now && !before) expect((f - left[i]) / 60, `${n}번째 배치 P${i + 1}이 돌아온 때`).toBeGreaterThanOrEqual(1 - 1e-6);
+          if (!now && before) left[i] = f;
+          if (now) shown += 1;
+          else hidden += 1;
+          if (now && now.y < -100) climbed += 1;
+          was[i] = now;
+        });
+      }
+    }
+    expect([shown / (shown + hidden) > 0.7, climbed > 1000], '대부분 보이고, 위로 쌓이는 배치도 많이 들어 있음').toEqual([true, true]);
   });
 });
 

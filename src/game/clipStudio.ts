@@ -1,6 +1,6 @@
 // 클립 촬영 (클립 화면에 그리기, 소리 연결, 녹화 진행과 그만두는 이유, 진단)
 import type { Sfx } from '../audio/Sfx';
-import { CLIP_SIZE, drawPlates, layoutClip, measureWith, type ClipView, type Plate } from '../render/clipOverlay';
+import { CLIP_SIZE, drawPlates, layoutClip, measureWith, type ClipView, type Label, type Plate } from '../render/clipOverlay';
 import type { RunOutcome } from '../sim/run';
 import type { ClipPlan } from './clipPlan';
 import { ClipRecorder, clipName, saveFile } from './clipRecorder';
@@ -38,7 +38,7 @@ export class ClipStudio {
   matches: boolean | null = null;
   private readonly recorder = new ClipRecorder();
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly covered = new Map<string, number>();
+  private readonly labels = new Map<string, Label>();
   private plates: Plate[] = [];
   private seconds = 0;
   private openedAt = 0;
@@ -77,7 +77,7 @@ export class ClipStudio {
     this.problem = null;
     this.hash = null;
     this.matches = null;
-    this.covered.clear();
+    this.labels.clear();
     this.seconds = 0;
     this.rolledAt = null;
     this.openedAt = performance.now();
@@ -126,7 +126,7 @@ export class ClipStudio {
   }
 
   draw(view: ClipView): void {
-    this.plates = layoutClip(view, measureWith(this.ctx), this.seconds, this.covered);
+    this.plates = layoutClip(view, measureWith(this.ctx), this.seconds, this.labels);
     this.ctx.drawImage(this.picture, 0, 0, CLIP_SIZE.width, CLIP_SIZE.height);
     drawPlates(this.ctx, this.plates);
   }

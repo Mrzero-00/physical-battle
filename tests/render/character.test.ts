@@ -80,15 +80,21 @@ describe('AP-9 캐릭터와 포즈', () => {
     expect(slump.squash[slump.squash.length - 1]).toBeLessThanOrEqual(0.92);
   });
 
-  test('GD-8 머리 높이는 점프할 때 크게 오르내리지만, 클립의 이름표가 쓰는 선 키는 그대로다', () => {
-    const rig = new CharacterRig(PLAYER_COLORS[0], 1);
-    const heights = Array.from({ length: 30 }, () => {
-      run(rig, 'stomp', 1 / 60);
-      return [rig.headHeight(), rig.headHeight(true)];
-    });
-    const [moving, still] = [0, 1].map((k) => heights.map((h) => h[k]));
-    expect(Math.max(...moving) - Math.min(...moving)).toBeGreaterThan(0.4);
-    expect(new Set(still)).toEqual(new Set([new CharacterRig(PLAYER_COLORS[0], 1).headHeight()]));
+  test('GD-8 글자 판의 높이는 걸음에는 그대로고 크게 뛸 때만 따라가며, 클립에서는 언제나 선 키다', () => {
+    const standing = new CharacterRig(PLAYER_COLORS[0], 1).headHeight();
+    for (const [mood, headMoves, tagMoves] of [['walk', 0.18, false], ['stomp', 0.4, true], ['cheer', 0.3, true], ['slump', 0, false]] as const) {
+      const rig = new CharacterRig(PLAYER_COLORS[0], 1);
+      const heights = Array.from({ length: 60 }, () => {
+        run(rig, mood, 1 / 60);
+        return [rig.headHeight(), rig.tagHeight(false), rig.tagHeight(true)];
+      });
+      const [head, live, clip] = [0, 1, 2].map((k) => heights.map((h) => h[k]));
+      expect(Math.max(...head) - Math.min(...head), mood).toBeGreaterThanOrEqual(headMoves);
+      expect([Math.min(...live), Math.max(...live) > standing + 0.1], mood).toEqual([standing, tagMoves]);
+      if (!tagMoves) expect(new Set(live), mood).toEqual(new Set([standing]));
+      expect(Math.max(...live.map((v, i) => head[i] - v)), `${mood} 머리가 판의 아래 끝(머리에서 0.18 m 위)에 닿지 않음`).toBeLessThan(0.13);
+      expect(new Set(clip), mood).toEqual(new Set([standing]));
+    }
   });
 
   test('AP-10 가만히 있다가 한 번 누르면 이동 방향으로 끝까지 돌고, 잠시 뒤 다시 카메라를 본다', () => {

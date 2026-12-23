@@ -89,6 +89,13 @@ describe('GD-2 빌드 안내의 순서', () => {
     }
   });
 
+  test('작동할 때가 되어도 안 한 단계가 먼저이고, 넘어간 뒤에 작동이 나온다', () => {
+    const enough = solo({}, { pieces: 3 });
+    for (const [i, now] of STEPS.entries()) expect(step(after(...STEPS.slice(0, i)), enough), now).toBe(now);
+    const guide = after('walk', 'place', 'cycle', 'rotate');
+    expect([step(guide, enough, 6), step(guide, enough, 0)]).toEqual(['freeze', 'run']);
+  });
+
   test('작동은 인원 + 2개부터, 또는 60초 남았을 때부터 나오고 줄어도 남는다', () => {
     for (const [players, enough] of [[1, 3], [2, 4], [4, 6]]) {
       const scene = (pieces: number, secondsLeft = 150): GuideScene => ({ ...SCENE, pieces, secondsLeft, seats: Array.from({ length: players }, () => SEAT) });

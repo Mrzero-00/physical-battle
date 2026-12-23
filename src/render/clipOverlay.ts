@@ -1,7 +1,7 @@
 // 클립 화면 구성 (글자 판의 자리 계산과 그리기, 카메라 맞춤)
 import { GAME_NAME } from '../brand';
 import { CLIP_COLORS, PLAYER_COLORS } from './palette';
-import { TAG_GAP, clampBox, inView, overlaps, stackTags, type Box } from './tagStack';
+import { TAG_GAP, TagStack, clampBox, inView, overlaps, type Box } from './tagStack';
 
 export const CLIP_SIZE = { width: 1280, height: 720 };
 export const CLIP_CARD = { x: 656, y: 60, width: 596, height: 600 };
@@ -20,6 +20,7 @@ const BASELINE = 0.36;
 const BORDER = 5;
 const HEAD_WIDE = 84;
 const AWAY_SECONDS = 1;
+const JUMP = 15;
 const RADIUS = 28;
 
 export type Measure = (text: string, size: number) => number;
@@ -27,6 +28,10 @@ export type Measure = (text: string, size: number) => number;
 interface Point {
   x: number;
   y: number;
+}
+
+export interface Label extends Point {
+  covered: number;
 }
 
 interface Run {
@@ -86,15 +91,20 @@ function put(plate: Plate, x: number, y: number, right = CLIP_SIZE.width): Plate
   return { ...plate, ...box, runs: shift(plate.runs, box.x - plate.x, box.y - plate.y) };
 }
 
-function nameTags(heads: ClipView['heads'], measure: Measure): Plate[] {
+function nameTags(heads: ClipView['heads'], measure: Measure, fixed: Plate[]): { plate: Plate; head: Point }[] {
   const plates = heads.map((head, player) => {
     if (!head || !inView(head, CLIP_SIZE)) return null;
     const plate = plateOf([{ text: `P${player + 1}`, size: 36, color: CLIP_COLORS.ink }], measure, CLIP_COLORS.plate, PLAYER_COLORS[player]);
     return put(plate, head.x - plate.width / 2, head.y - plate.height - TAG_GAP);
   });
-  return stackTags(plates, CLIP_SIZE).flatMap((box, i) => {
-    const plate = plates[i];
-    return plate && box ? [put(plate, box.x, box.y)] : [];
+  const boxes = new TagStack().place(plates, CLIP_SIZE);
+  return plates.flatMap((plate, i) => {
+    const [box, head] = [boxes[i], heads[i]];
+    if (!plate || !box || !head) return [];
+    const covered = fixed.some((p) => overlaps(p, box));
+    const spot = covered && !boxes.some((p, k) => p && k !== i && overlaps(p, plate)) ? plate : box;
+    boxes[i] = spot;
+    return [{ plate: put(plate, spot.x, spot.y), head }];
   });
 }
 
@@ -153,7 +163,7 @@ function callPlates({ calls, fast }: ClipView, measure: Measure): Plate[] {
   });
 }
 
-export function layoutClip(view: ClipView, measure: Measure, seconds = 0, covered = new Map<string, number>()): Plate[] {
+export function layoutClip(view: ClipView, measure: Measure, seconds = 0, labels = new Map<string, Label>()): Plate[] {
   const { plate: white, ink, muted, danger, sleep } = CLIP_COLORS;
   if (view.card) {
     const card = cardPlate(view, view.card, measure);
@@ -170,14 +180,17 @@ export function layoutClip(view: ClipView, measure: Measure, seconds = 0, covere
     put(name, EDGE, CLIP_SIZE.height - EDGE - name.height),
     ...callPlates(view, measure),
   ];
-  const clear = (plate: Plate, others: Box[]) => {
+  const clear = (plate: Plate, others: Box[], from: Point = plate) => {
     const { text } = plate.runs[0];
-    const back = () => seconds - (covered.get(text) ?? -Infinity) >= AWAY_SECONDS;
-    const slack = back() ? 0 : plate.height;
-    if (others.some((p) => overlaps(p, plate, slack))) covered.set(text, seconds);
-    return back();
+    const [x, y] = [plate.x - from.x, plate.y - from.y];
+    const was = labels.get(text) ?? { x, y, covered: -Infinity };
+    const slack = seconds - was.covered >= AWAY_SECONDS ? 0 : plate.height;
+    const hide = Math.hypot(x - was.x, y - was.y) > JUMP || others.some((p) => overlaps(p, plate, slack));
+    const covered = hide ? seconds : was.covered;
+    labels.set(text, { x, y, covered });
+    return seconds - covered >= AWAY_SECONDS;
   };
-  const tags = view.solo ? [] : nameTags(view.heads, measure).filter((tag) => clear(tag, plates));
+  const tags = view.solo ? [] : nameTags(view.heads, measure, plates).flatMap(({ plate, head }) => (clear(plate, plates, head) ? [plate] : []));
   if (view.grandpa && inView(view.grandpa, CLIP_SIZE)) {
     const { x, y, awake } = view.grandpa;
     const plate = awake ? plateOf([{ text: '!', size: 44, color: white }], measure, danger) : plateOf([{ text: 'Zzz', size: 44, color: sleep }], measure);

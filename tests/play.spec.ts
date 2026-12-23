@@ -259,6 +259,14 @@ async function expectApart(page: Page, message: string): Promise<void> {
     expect(Math.min(a.left, a.top, 1280 - a.right, 720 - a.bottom), `GD-8 ${message} 화면 안`).toBeGreaterThanOrEqual(0);
     for (const b of boxes.slice(i + 1)) expect(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, `GD-8 ${message} ${JSON.stringify([a, b])}`).toBe(false);
   });
+  const blind = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.head-tag')].flatMap((tag, i) => {
+      const head = window.__THREE_GAME_DIAGNOSTICS__?.art.characters[i].head;
+      const { left, right, top, bottom } = tag.getBoundingClientRect();
+      return head && !tag.hidden && left < head.x + 13 && right > head.x - 13 && top < head.y + 26 && bottom > head.y + 17 ? [`P${i + 1} ${Math.round(bottom - head.y)}px`] : [];
+    }),
+  );
+  expect(blind, `GD-9 ${message} 제 글자 판이 제 눈을 덮음`).toEqual([]);
 }
 
 function expectSameRun(d: Diag, node: RunOutcome, message: string): void {
@@ -696,8 +704,10 @@ test('GD-3·GD-5·GD-8~GD-10 네 명이 첫 빌드에서 각자 자기 키로 �
   await waitFrames(page, 4);
   await expectApart(page, '한 자리에 모인 네 명');
   await shot(page, 'guide-crowd', PARTY);
-  await Promise.all([walkKeys(page, 0, [[-3.4, 0], [-3.4, -3.2], [-4.6, -3.6]]), walkPad(page, 3, 2, [[-3.4, 0], [-3.4, -3.2], [-4.2, -3.6]])]);
+  await Promise.all([walkKeys(page, 0, [[-3.4, 0], [-3.4, -3.2], [-4.6, -3.6]]), walkPad(page, 3, 2, [[-3.4, 0], [-3.4, -3.2], [-4.2, -3.6]]), walkPad(page, 1, 3, [[-3.4, 0], [-3.4, -3.2], [-4.6, -3.2]])]);
+  await waitFrames(page, 4);
   await expectApart(page, '시간 상자 앞의 구석');
+  await shot(page, 'guide-corner', PARTY);
 
   await setPad(page, 1, { buttons: { start: true } });
   await waitPhase(page, 'action');

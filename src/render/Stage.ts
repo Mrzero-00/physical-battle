@@ -661,7 +661,7 @@ export class Stage {
 
   private helmetCenter(player: number): Vec3 | null {
     const rig = this.rigs[player];
-    if (rig.root.visible) return vec(rig.root.position.x, rig.headHeight(this.clipping) - HELMET_DROP, rig.root.position.z);
+    if (rig.root.visible) return vec(rig.root.position.x, rig.tagHeight(this.clipping) - HELMET_DROP, rig.root.position.z);
     const view = this.views[player];
     const eye = view?.visible && view.frozen ? this.poses[player]?.getObjectByName('eyeL') : null;
     return eye?.parent ? eye.parent.localToWorld(new THREE.Vector3(0, eye.position.y + HELMET_ABOVE_EYES, 0)) : null;

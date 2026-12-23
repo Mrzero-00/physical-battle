@@ -31,6 +31,7 @@ const BLINK_SECONDS = 0.13;
 const WATCH_TURN = 0.65;
 const CLAP_REACH = 1.9;
 const CLAP_INWARD = 0.62;
+const STEP_RISE = 0.12;
 export const ACT_SECONDS = 0.5;
 const ACTS: Mood[] = ['puff', 'stomp', 'clap'];
 const STILL_ACT = 0.3;
@@ -326,8 +327,13 @@ export class CharacterRig {
     this.ring.rotation.y = (aim ?? this.yaw) - this.yaw;
   }
 
-  headHeight(still = false): number {
-    return BODY_BOTTOM + (still ? BODY_HEIGHT : this.lift + BODY_HEIGHT * this.squash);
+  headHeight(): number {
+    return this.lift + BODY_BOTTOM + BODY_HEIGHT * this.squash;
+  }
+
+  tagHeight(still: boolean): number {
+    const standing = BODY_BOTTOM + BODY_HEIGHT;
+    return still ? standing : Math.max(standing, this.headHeight() - STEP_RISE);
   }
 
   direction(): { x: number; z: number } {
