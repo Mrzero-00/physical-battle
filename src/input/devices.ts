@@ -21,12 +21,13 @@ export interface DeviceDef {
   keys: KeyMap | null;
   pad: number | null;
   names: Record<KeyAction, string>;
+  caps: Partial<Record<KeyAction, string[]>>;
 }
 
 const PAD_NAMES: Record<KeyAction, string> = { move: '왼스틱', place: 'A', rotate: 'LB / RB', cycle: 'X', freeze: 'Y', run: 'Start' };
 
 function pad(index: number): DeviceDef {
-  return { label: `패드 ${index + 1}`, keys: null, pad: index, names: PAD_NAMES };
+  return { label: `패드 ${index + 1}`, keys: null, pad: index, names: PAD_NAMES, caps: { rotate: ['LB', 'RB'] } };
 }
 
 export const DEVICES: Record<DeviceId, DeviceDef> = {
@@ -35,6 +36,7 @@ export const DEVICES: Record<DeviceId, DeviceDef> = {
     keys: { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', action: 'KeyF', rotLeft: 'KeyQ', rotRight: 'KeyE', cycle: 'KeyR', freeze: 'KeyC', run: ['Space'] },
     pad: null,
     names: { move: 'W A S D', place: 'F', rotate: 'Q / E', cycle: 'R', freeze: 'C', run: 'Space' },
+    caps: { move: ['W', 'A', 'S', 'D'], rotate: ['Q', 'E'] },
   },
   'kb-right': {
     label: '키보드 오른쪽',
@@ -52,6 +54,7 @@ export const DEVICES: Record<DeviceId, DeviceDef> = {
     },
     pad: null,
     names: { move: '방향키', place: '/', rotate: ', / .', cycle: ';', freeze: "'", run: 'Enter' },
+    caps: { move: ['↑', '←', '↓', '→'], rotate: [',', '.'] },
   },
   pad0: pad(0),
   pad1: pad(1),
@@ -63,6 +66,10 @@ export const DEVICE_ORDER: DeviceId[] = ['kb-left', 'kb-right', 'pad0', 'pad1', 
 
 export function sortDevices(devices: DeviceId[]): DeviceId[] {
   return DEVICE_ORDER.filter((d) => devices.includes(d));
+}
+
+export function keysOf(device: DeviceId, action: KeyAction): string[] {
+  return DEVICES[device].caps[action] ?? [DEVICES[device].names[action]];
 }
 
 export function keyNames(devices: DeviceId[], action: KeyAction): string[] {

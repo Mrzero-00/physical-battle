@@ -1,0 +1,294 @@
+// GD-2·GD-4·GD-6·GD-7 첫 판 안내 규칙 테스트 (순서, 경계 값, 굳은 사람, 떨어진 부품, 끊김, 첫 작동, 기기 고르기)
+import { describe, expect, test } from 'vitest';
+import { BuildState } from '../../src/game/build';
+import { spawnCharacter } from '../../src/game/characters';
+import { EXTRA_PIECES, Guide, PUFF_SECONDS, RUN_SECONDS, STEP_SECONDS, type GuideScene, type GuideStep, type Seat } from '../../src/game/guide';
+import type { Phase } from '../../src/game/Game';
+import { lastUsed } from '../../src/game/party';
+import { DEVICE_ORDER, type DeviceId } from '../../src/input/devices';
+import { GOALS } from '../../src/sim/data/goals';
+import type { NudgeResult } from '../../src/sim/nudge';
+
+const SEAT: Seat = { device: 'kb-left', releasePresses: 0, partsLeft: 2, badSpot: false, nudge: null };
+const SCENE: GuideScene = { phase: 'build', goalIndex: 0, kindsLeft: 8, pieces: 0, secondsLeft: 150, lastChance: false, seats: [SEAT] };
+const STEPS: GuideStep[] = ['walk', 'place', 'cycle', 'rotate', 'freeze'];
+const PHASES: Phase[] = ['title', 'goal', 'build', 'repair', 'action', 'result', 'replay', 'clip', 'summary'];
+const FRAME = 1 / 60;
+
+function solo(seat: Partial<Seat> = {}, scene: Partial<GuideScene> = {}): GuideScene {
+  return { ...SCENE, ...scene, seats: [{ ...SEAT, ...seat }] };
+}
+
+function look(guide: Guide, scene: GuideScene = SCENE, dt = FRAME) {
+  return guide.update(dt, scene)[0];
+}
+
+function step(guide: Guide, scene: GuideScene = SCENE, dt = FRAME): GuideStep | null {
+  return look(guide, scene, dt)?.step ?? null;
+}
+
+function after(...done: GuideStep[]): Guide {
+  const guide = new Guide(1);
+  for (const d of done) guide.did(0, d);
+  return guide;
+}
+
+function orders<T>(items: T[]): T[][] {
+  return items.length < 2 ? [items] : items.flatMap((x, i) => orders(items.filter((_, k) => k !== i)).map((rest) => [x, ...rest]));
+}
+
+describe('GD-2 빌드 안내의 순서', () => {
+  test('걷기부터 몸 굳히기까지 하나씩, 하면 바로 다음', () => {
+    const guide = new Guide(1);
+    for (const now of STEPS) {
+      expect(step(guide)).toBe(now);
+      guide.did(0, now);
+    }
+    expect(step(guide)).toBeNull();
+    expect(step(guide, solo({}, { pieces: 1 + EXTRA_PIECES }))).toBe('run');
+  });
+
+  test('어떤 순서로 해도 이미 한 단계는 다시 나오지 않는다', () => {
+    for (const order of orders(STEPS)) {
+      const guide = new Guide(1);
+      const done: GuideStep[] = [];
+      for (const d of order) {
+        guide.did(0, d);
+        done.push(d);
+        expect(step(guide), order.join()).toBe(STEPS.find((s) => !done.includes(s)) ?? null);
+      }
+    }
+  });
+
+  test('걷기는 옮겨 간 거리의 합이 1 m일 때', () => {
+    const guide = new Guide(1);
+    guide.walked(0, 0.5);
+    guide.walked(0, 0.49);
+    expect(step(guide)).toBe('walk');
+    guide.walked(0, 0.01);
+    expect(step(guide)).toBe('place');
+  });
+
+  test('걷기와 놓기는 할 때까지 남는다', () => {
+    const guide = new Guide(1);
+    expect(step(guide, SCENE, 100)).toBe('walk');
+    expect(step(guide)).toBe('walk');
+    guide.did(0, 'walk');
+    expect(step(guide, SCENE, 100)).toBe('place');
+    expect(step(guide)).toBe('place');
+  });
+
+  test('바꾸기·돌리기·몸 굳히기는 보이는 동안만 6초를 세고 넘어간다', () => {
+    const guide = after('walk');
+    expect(step(guide, SCENE, STEP_SECONDS)).toBe('place');
+    guide.did(0, 'place');
+    for (const [now, next] of [['cycle', 'rotate'], ['rotate', 'freeze'], ['freeze', null]] as const) {
+      expect(step(guide, SCENE, 5.9)).toBe(now);
+      expect(step(guide, SCENE, 0.1), '5.9초').toBe(now);
+      expect(step(guide, SCENE, 0), '6초').toBe(next);
+    }
+  });
+
+  test('작동은 인원 + 2개부터, 또는 60초 남았을 때부터 나오고 줄어도 남는다', () => {
+    for (const players of [1, 4]) {
+      const scene = (pieces: number, secondsLeft = 150): GuideScene => ({ ...SCENE, pieces, secondsLeft, seats: Array.from({ length: players }, () => SEAT) });
+      const ready = () => {
+        const guide = new Guide(players);
+        for (let i = 0; i < players; i++) for (const s of STEPS) guide.did(i, s);
+        return guide;
+      };
+      const all = (hint: GuideStep | null) => Array.from({ length: players }, () => hint);
+      const steps = (guide: Guide, now: GuideScene) => guide.update(FRAME, now).map((h) => h?.step ?? null);
+      const byPieces = ready();
+      expect(steps(byPieces, scene(players + EXTRA_PIECES - 1))).toEqual(all(null));
+      expect(steps(byPieces, scene(players + EXTRA_PIECES))).toEqual(all('run'));
+      expect(steps(byPieces, scene(0))).toEqual(all('run'));
+      const byTime = ready();
+      expect(steps(byTime, scene(0, 61))).toEqual(all(null));
+      expect(steps(byTime, scene(0, RUN_SECONDS))).toEqual(all('run'));
+    }
+  });
+
+  test('누가 길게 눌러 작동하면 모두에게 끝, 시간이 다 된 작동은 아님', () => {
+    const repair = solo({}, { phase: 'repair', secondsLeft: 30 });
+    const guide = after(...STEPS);
+    expect(step(guide, solo({}, { secondsLeft: 0 }))).toBe('run');
+    expect(step(guide, repair)).toBe('run');
+    guide.ranByHand();
+    expect(step(guide, repair)).toBeNull();
+  });
+});
+
+describe('GD-2 상황별 규칙', () => {
+  test('자리가 나빠 거절되면 이동 키와 빈 곳으로, 고스트가 풀리면 다시 놓기', () => {
+    const guide = after('walk');
+    const bad = solo({ badSpot: true });
+    expect(look(guide, bad)?.text, '누르기 전').toBe('놓기');
+    guide.rejected(0);
+    expect(look(guide, bad)).toEqual({ step: 'place', text: '빈 곳으로', keys: ['W', 'A', 'S', 'D'], pad: false });
+    expect(look(guide)).toEqual({ step: 'place', text: '놓기', keys: ['F'], pad: false });
+    expect(look(guide, bad)?.text, '다시 누르기 전').toBe('놓기');
+  });
+
+  test('고른 부품이 떨어지면 이미 했거나 넘어갔어도 부품 바꾸기, 바꾸면 하던 단계로', () => {
+    const out = solo({ partsLeft: 0, badSpot: false });
+    expect(step(new Guide(1), out), '걷기가 먼저').toBe('walk');
+    const guide = after('walk', 'cycle');
+    guide.rejected(0);
+    expect(look(guide, out)).toMatchObject({ step: 'cycle', text: '부품 바꾸기' });
+    expect(step(guide)).toBe('place');
+    const passed = after('walk', 'place', 'rotate', 'freeze');
+    step(passed, SCENE, STEP_SECONDS);
+    expect(step(passed)).toBeNull();
+    expect(step(passed, out, 100)).toBe('cycle');
+    expect(step(passed, out)).toBe('cycle');
+  });
+
+  test('놓을 부품이 없으면 놓기·바꾸기·돌리기를 건너뛰고, 다시 생기면 돌아온다', () => {
+    const none = solo({ partsLeft: 0 }, { kindsLeft: 0 });
+    const guide = after('walk');
+    expect(step(guide, none)).toBe('freeze');
+    expect(step(guide)).toBe('place');
+    guide.did(0, 'place');
+    expect(step(guide, none)).toBe('freeze');
+    expect(step(guide, solo({}, { kindsLeft: 1 })), '한 종류').toBe('rotate');
+    expect(step(guide)).toBe('cycle');
+  });
+
+  test('굳어 있는 동안에는 남은 누름 수만큼 풀기, 풀리면 하던 단계로', () => {
+    const guide = after('freeze');
+    expect(look(guide, solo({ releasePresses: 2 }))).toEqual({ step: 'release', text: '풀기', keys: ['C', 'C'], pad: false });
+    expect(look(guide, solo({ releasePresses: 1 }))).toEqual({ step: 'release', text: '풀기', keys: ['C'], pad: false });
+    guide.did(0, 'release');
+    expect(step(guide)).toBe('walk');
+  });
+
+  test('풀기는 6초 뒤에 작동이 나올 때만 자리를 내준다', () => {
+    const still = { releasePresses: 2 };
+    const guide = after('freeze');
+    expect(step(guide, solo(still), 100)).toBe('release');
+    expect(step(guide, solo(still)), '작동할 때가 아님').toBe('release');
+    expect(step(guide, solo(still, { pieces: 3 }))).toBe('run');
+    guide.ranByHand();
+    expect(step(guide, solo(still, { phase: 'repair', secondsLeft: 30 })), '작동해 본 뒤의 수리').toBe('release');
+    const early = after('freeze');
+    expect(step(early, solo(still, { pieces: 3 }), 5.9)).toBe('release');
+    expect(step(early, solo(still, { pieces: 3 }), 0.1)).toBe('release');
+    expect(step(early, solo(still, { pieces: 3 }))).toBe('run');
+    const knows = after('freeze', 'release');
+    expect(step(knows, solo(still))).toBeNull();
+    expect(step(knows, solo(still, { pieces: 3 }))).toBe('run');
+  });
+
+  test('끊기면 안내가 없고, 이어지면 남은 초까지 그대로', () => {
+    const guide = after('walk', 'place');
+    expect(step(guide, SCENE, 4)).toBe('cycle');
+    expect(step(guide, solo({ device: null }), 100)).toBeNull();
+    expect(look(guide, solo({ device: 'pad3' }), 2)).toMatchObject({ step: 'cycle', keys: ['X'], pad: true });
+    expect(step(guide)).toBe('rotate');
+  });
+
+  test('진행은 사람마다 따로', () => {
+    const guide = new Guide(3);
+    guide.did(1, 'walk');
+    guide.walked(2, 5);
+    guide.did(2, 'place');
+    const scene = { ...SCENE, seats: [SEAT, SEAT, SEAT] };
+    expect(guide.update(FRAME, scene).map((h) => h?.step)).toEqual(['walk', 'place', 'cycle']);
+  });
+});
+
+describe('GD-6 첫 작동', () => {
+  const run = (nudge: NudgeResult | null, lastChance = false, seat: Partial<Seat> = {}) => solo({ nudge, ...seat }, { phase: 'action', secondsLeft: 0, lastChance });
+
+  test('입김이 통하면 놓기 키와 입김, 마지막 기회에 멀면 빨간 표시로', () => {
+    const guide = new Guide(1);
+    expect(look(guide, run('far'))).toBeNull();
+    expect(look(guide, run('miss'))).toBeNull();
+    for (const away of ['far', 'miss'] as const) expect(look(guide, run(away, true))).toEqual({ step: 'mark', text: '빨간 표시로!', keys: [], pad: false });
+    expect(look(guide, run('ok', true))).toEqual({ step: 'puff', text: '입김!', keys: ['F'], pad: false });
+    expect(look(guide, run('ok'))).toMatchObject({ step: 'puff' });
+  });
+
+  test('스쳐 지나가도 0.5초는 남고, 더는 못 쓰면 바로 사라진다', () => {
+    const guide = new Guide(1);
+    expect(step(guide, run('ok'))).toBe('puff');
+    expect(step(guide, run('miss'), PUFF_SECONDS - 0.01)).toBe('puff');
+    expect(step(guide, run('far'), 0.02)).toBeNull();
+    for (const over of ['used', 'frozen', 'closed', null] as const) {
+      expect(step(guide, run('ok'))).toBe('puff');
+      expect(step(guide, run(over, true)), String(over)).toBeNull();
+      expect(step(guide, run('far')), '남은 시간도 지움').toBeNull();
+    }
+  });
+
+  test('한 번 쓰면 다음 작동에서도 안 나오고, 끊긴 사람에게도 없다', () => {
+    const guide = new Guide(1);
+    expect(step(guide, run('ok', false, { device: null }))).toBeNull();
+    guide.did(0, 'puff');
+    expect(step(guide, run('ok', true))).toBeNull();
+    expect(step(guide, run('far', true))).toBeNull();
+  });
+});
+
+test('GD-7 첫 목표의 빌드·수리·작동에서만 나온다', () => {
+  const guide = new Guide(1);
+  const at = (phase: Phase, goalIndex: number) => step(guide, solo({ nudge: 'ok' }, { phase, goalIndex, lastChance: true }), 0);
+  expect(PHASES.filter((phase) => at(phase, 0) !== null)).toEqual(['build', 'repair', 'action']);
+  for (const goalIndex of [1, 2]) expect(PHASES.filter((phase) => at(phase, goalIndex) !== null)).toEqual([]);
+});
+
+test('GD-3 기기마다 키 그림이 다르다', () => {
+  const keys = (device: DeviceId) =>
+    [after(), after('walk'), after('walk', 'place'), after('walk', 'place', 'cycle'), after('walk', 'place', 'cycle', 'rotate')].map((guide) => look(guide, solo({ device }))?.keys);
+  const pad = [['왼스틱'], ['A'], ['X'], ['LB', 'RB'], ['Y']];
+  expect(DEVICE_ORDER.map(keys)).toEqual([
+    [['W', 'A', 'S', 'D'], ['F'], ['R'], ['Q', 'E'], ['C']],
+    [['↑', '←', '↓', '→'], ['/'], [';'], [',', '.'], ["'"]],
+    pad,
+    pad,
+    pad,
+    pad,
+  ]);
+  const runKeys = DEVICE_ORDER.map((device) => look(after(...STEPS), solo({ device }, { pieces: 3 })));
+  expect(runKeys.map((h) => h?.keys)).toEqual([['Space'], ['Enter'], ['Start'], ['Start'], ['Start'], ['Start']]);
+  expect(runKeys.every((h) => h?.text === '길게: 작동!')).toBe(true);
+  expect(runKeys.map((h) => h?.pad)).toEqual([false, false, true, true, true, true]);
+});
+
+test('GD-4 기기가 둘이면 마지막으로 쓴 것, 안 썼으면 키보드', () => {
+  const pick = (devices: DeviceId[], used: Partial<Record<DeviceId, number>>) => lastUsed(devices, (d) => used[d] ?? 0);
+  expect(pick(['kb-left', 'pad0'], {})).toBe('kb-left');
+  expect(pick(['pad0', 'kb-left'], {})).toBe('kb-left');
+  expect(pick(['kb-left', 'pad0'], { pad0: 5 })).toBe('pad0');
+  expect(pick(['kb-left', 'pad0'], { pad0: 5, 'kb-left': 6 })).toBe('kb-left');
+  expect(pick(['kb-left', 'pad0'], { pad0: 6, 'kb-left': 6 }), '같은 프레임').toBe('kb-left');
+  expect(pick(['pad0'], { 'kb-left': 9 })).toBe('pad0');
+  expect(pick([], {})).toBeNull();
+});
+
+test('GD-3 풀릴 때까지 남은 누름 수가 실제로 누르는 수와 같다', () => {
+  const [goal] = GOALS;
+  const spots = [[0, 1.5], [-4.6, -3.6], [4.6, 3.6], [-1.5, 1.75], [2.25, 0.5], [0, -1.5], [-3.6, 1.9], [3.3, -2.6]];
+  const seen = new Set<number>();
+  for (const [x, z] of spots) {
+    for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const build = new BuildState(goal, 1);
+      const c = { ...spawnCharacter(0), x, z, fx, fz };
+      expect(build.pressesToRelease(0, c)).toBe(0);
+      while (build.freeze(0, c).feedback === 'freeze') {
+        const expected = build.pressesToRelease(0, c);
+        seen.add(expected);
+        const copy = new BuildState(goal, 1);
+        copy.restore(build.layout);
+        let presses = 0;
+        while (copy.players[0].pose) {
+          copy.freeze(0, c);
+          presses += 1;
+        }
+        expect(expected, `${x},${z} ${fx},${fz}`).toBe(presses);
+      }
+    }
+  }
+  expect([...seen].sort()).toEqual([1, 2]);
+});

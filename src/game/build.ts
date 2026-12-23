@@ -172,6 +172,13 @@ export class BuildState {
     return { feedback: 'reject', snapped: null };
   }
 
+  pressesToRelease(i: number, c: Character): number {
+    const { pose } = this.players[i];
+    if (!pose) return 0;
+    const later = POSE_ORDER.slice(POSE_ORDER.indexOf(pose) + 1);
+    return 1 + later.filter((next) => checkPose(next, toGrid(c.x), toGrid(c.z), facingRot(c), this.goal, this.layout, i).ok).length;
+  }
+
   budget(kind: PartKind): number {
     return budgetLeft(this.goal, this.layout, kind);
   }

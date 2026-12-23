@@ -64,14 +64,16 @@ export function updateLobby(current: Slot[], press: (device: DeviceId) => LobbyP
   return { roster, joined, left: present.length - (roster.length - joined.length), rejected, start: start && ready };
 }
 
+export function lastUsed(devices: DeviceId[], usedAt: (device: DeviceId) => number): DeviceId | null {
+  const rank = (d: DeviceId) => usedAt(d) * 2 + (DEVICES[d].keys ? 1 : 0);
+  return devices.reduce<DeviceId | null>((best, d) => (best === null || rank(d) > rank(best) ? d : best), null);
+}
+
 export function keepLastUsed(roster: Slot[], connected: IsConnected, usedAt: (device: DeviceId) => number): Slot[] {
-  return roster
-    .map((s) => s.devices.filter(connected))
-    .filter((devices) => devices.length > 0)
-    .map((devices) => {
-      const rank = (d: DeviceId) => usedAt(d) * 2 + (DEVICES[d].keys ? 1 : 0);
-      return { devices: [devices.reduce((best, d) => (rank(d) > rank(best) ? d : best))] };
-    });
+  return roster.flatMap((s) => {
+    const device = lastUsed(s.devices.filter(connected), usedAt);
+    return device ? [{ devices: [device] }] : [];
+  });
 }
 
 export function takeOver(roster: Slot[], device: DeviceId, connected: IsConnected): number {

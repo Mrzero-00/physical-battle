@@ -1,0 +1,127 @@
+// 첫 판 안내 규칙 (사람마다 지금 보여 줄 할 일 하나 고르기)
+import { DEVICES, keysOf, type DeviceId, type KeyAction } from '../input/devices';
+import type { NudgeResult } from '../sim/nudge';
+import type { Phase } from './Game';
+
+export type GuideStep = 'walk' | 'place' | 'cycle' | 'rotate' | 'freeze' | 'release' | 'run' | 'puff' | 'mark';
+
+export interface Hint {
+  step: GuideStep;
+  text: string;
+  keys: string[];
+  pad: boolean;
+}
+
+export interface Seat {
+  device: DeviceId | null;
+  releasePresses: number;
+  partsLeft: number;
+  badSpot: boolean;
+  nudge: NudgeResult | null;
+}
+
+export interface GuideScene {
+  phase: Phase;
+  goalIndex: number;
+  kindsLeft: number;
+  pieces: number;
+  secondsLeft: number;
+  lastChance: boolean;
+  seats: Seat[];
+}
+
+interface Progress {
+  done: Set<GuideStep>;
+  shown: Map<GuideStep, number>;
+  walked: number;
+  rejected: boolean;
+  puffLeft: number;
+}
+
+export const WALK_METERS = 1;
+export const STEP_SECONDS = 6;
+export const EXTRA_PIECES = 2;
+export const RUN_SECONDS = 60;
+export const PUFF_SECONDS = 0.5;
+
+const HINTS: Record<GuideStep, { text: string; key: KeyAction | null }> = {
+  walk: { text: '걷기', key: 'move' },
+  place: { text: '놓기', key: 'place' },
+  cycle: { text: '부품 바꾸기', key: 'cycle' },
+  rotate: { text: '돌리기', key: 'rotate' },
+  freeze: { text: '몸 굳히기', key: 'freeze' },
+  release: { text: '풀기', key: 'freeze' },
+  run: { text: '길게: 작동!', key: 'run' },
+  puff: { text: '입김!', key: 'place' },
+  mark: { text: '빨간 표시로!', key: null },
+};
+const BLOCKED: { text: string; key: KeyAction } = { text: '빈 곳으로', key: 'move' };
+
+export class Guide {
+  private readonly progress: Progress[];
+  private runOpen = false;
+  private ran = false;
+
+  constructor(players: number) {
+    this.progress = Array.from({ length: players }, () => ({ done: new Set(), shown: new Map(), walked: 0, rejected: false, puffLeft: 0 }));
+  }
+
+  did(player: number, step: GuideStep): void {
+    this.progress[player].done.add(step);
+  }
+
+  walked(player: number, meters: number): void {
+    const p = this.progress[player];
+    p.walked += meters;
+    if (p.walked >= WALK_METERS) p.done.add('walk');
+  }
+
+  rejected(player: number): void {
+    this.progress[player].rejected = true;
+  }
+
+  ranByHand(): void {
+    this.ran = true;
+  }
+
+  update(dt: number, scene: GuideScene): (Hint | null)[] {
+    const building = scene.phase === 'build' || scene.phase === 'repair';
+    if (scene.goalIndex !== 0 || (!building && scene.phase !== 'action')) return scene.seats.map(() => null);
+    if (building && (scene.pieces >= scene.seats.length + EXTRA_PIECES || scene.secondsLeft <= RUN_SECONDS)) this.runOpen = true;
+    return scene.seats.map((seat, i) => {
+      const p = this.progress[i];
+      p.rejected &&= seat.badSpot;
+      if (!seat.device) return null;
+      const step = building ? this.buildStep(p, seat, scene.kindsLeft) : this.helpStep(p, seat, scene.lastChance, dt);
+      if (!step) return null;
+      p.shown.set(step, (p.shown.get(step) ?? 0) + dt);
+      const { text, key } = step === 'place' && p.rejected ? BLOCKED : HINTS[step];
+      const keys = key ? keysOf(seat.device, key) : [];
+      return { step, text, keys: step === 'release' ? Array.from({ length: seat.releasePresses }, () => keys[0]) : keys, pad: DEVICES[seat.device].pad !== null };
+    });
+  }
+
+  private buildStep(p: Progress, seat: Seat, kindsLeft: number): GuideStep | null {
+    const todo = (step: GuideStep) => !p.done.has(step);
+    const fresh = (step: GuideStep) => todo(step) && (p.shown.get(step) ?? 0) < STEP_SECONDS;
+    const run = this.runOpen && !this.ran ? 'run' : null;
+    if (seat.releasePresses > 0) return todo('release') && (fresh('release') || !run) ? 'release' : run;
+    if (todo('walk')) return 'walk';
+    if (kindsLeft > 0) {
+      if (seat.partsLeft === 0) return 'cycle';
+      if (todo('place')) return 'place';
+      if (kindsLeft > 1 && fresh('cycle')) return 'cycle';
+      if (fresh('rotate')) return 'rotate';
+    }
+    return fresh('freeze') ? 'freeze' : run;
+  }
+
+  private helpStep(p: Progress, seat: Seat, lastChance: boolean, dt: number): GuideStep | null {
+    const near = seat.nudge === 'ok';
+    const away = seat.nudge === 'far' || seat.nudge === 'miss';
+    p.puffLeft = near ? PUFF_SECONDS : away ? p.puffLeft - dt : 0;
+    if (p.done.has('puff') || (!near && !away)) return null;
+    if (p.puffLeft > 0) return 'puff';
+    return lastChance ? 'mark' : null;
+  }
+}
