@@ -141,6 +141,27 @@ describe('PT-6 눌린 채 넘어온 버튼', () => {
     expect(input.intent(1)).toMatchObject({ action: true, runHeld: false });
   });
 
+  test('마지막 기회가 열릴 때 누르고 있던 작동 키는 뗄 때까지 세지 않고, 걷기와 다른 키는 그대로다', () => {
+    const pad = plug(0, [START]);
+    pad.axes[0] = 1;
+    keyboard.down('Space');
+    keyboard.down('KeyD');
+    keyboard.down('KeyR');
+    input.update();
+    expect([input.device('kb-left').runHeld, input.device('pad0').runHeld]).toEqual([true, true]);
+    input.ignoreHeldRun();
+    input.update();
+    expect(input.device('kb-left')).toMatchObject({ runHeld: false, moveX: 1, cycleHeld: true });
+    expect(input.device('pad0')).toMatchObject({ runHeld: false, moveX: 1 });
+    keyboard.up('Space');
+    pad.buttons[START].pressed = false;
+    input.update();
+    keyboard.down('Space');
+    pad.buttons[START].pressed = true;
+    input.update();
+    expect([input.device('kb-left').runHeld, input.device('pad0').runHeld], '다시 누르면 셈').toEqual([true, true]);
+  });
+
   test('이어받을 때 누른 A는 뗄 때까지 다시 나오지 않는다', () => {
     const pad = plug(0, [A]);
     input.update();
