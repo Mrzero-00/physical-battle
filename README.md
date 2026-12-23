@@ -90,6 +90,7 @@ Playwright 테스트는 처음 한 번 `npx playwright install chromium`이 필�
 - 그래픽 패스 진행 상황: [docs/specs/art-progress.md](docs/specs/art-progress.md)
 - M2 계획: [docs/specs/m2-plan.md](docs/specs/m2-plan.md)
 - M2 1단계 명세 (1~4인 참가): [docs/specs/m2-party.md](docs/specs/m2-party.md)
+- M2 2단계 명세 (작동 중 개입): [docs/specs/m2-intervention.md](docs/specs/m2-intervention.md)
 
 ## AI 작업 방식
 
