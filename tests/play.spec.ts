@@ -350,7 +350,7 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
   const started = Date.now();
   await page.keyboard.down('KeyD');
   await page.keyboard.down('ArrowDown');
-  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters.slice(0, 2).every((c) => c.mood === 'walk'));
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters.slice(0, 2).every((c) => c.mood === 'walk'), undefined, { timeout: 500 });
   const samples = await sampleDiag(page, 1000, 50);
   await page.keyboard.up('ArrowDown');
   await page.keyboard.up('KeyD');
@@ -395,14 +395,24 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
     window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0);
   });
   await waitPhase(page, 'result');
-  expect((await diag(page)).run, '도미노에 맞은 굳은 몸이 쓰러짐').toMatchObject({ success: false, chain: expect.arrayContaining([expect.stringContaining('P1')]) });
+  const fallen = await settleCamera(page);
+  expect(fallen.run, '도미노에 맞은 굳은 몸이 쓰러짐').toMatchObject({ success: false, chain: expect.arrayContaining([expect.stringContaining('P1')]) });
   await page.keyboard.press('Space');
   await waitPhase(page, 'repair');
   const repaired = await settleCamera(page);
   expect(repaired.art.characters[0].frozen).toBe(true);
-  const [from, to] = [built, repaired].map((d) => d.art.characters[0].head);
-  if (!from || !to) throw new Error('missing head');
-  expect(Math.hypot(to.x - from.x, to.y - from.y), '수리 단계의 머리 위치는 build와 같음').toBeLessThan(1);
+  const headGap = (a: Diag, b: Diag) => {
+    const [from, to] = [a, b].map((d) => d.art.characters[0].head);
+    if (!from || !to) throw new Error('missing head');
+    return Math.hypot(to.x - from.x, to.y - from.y);
+  };
+  expect(headGap(built, repaired), '수리 단계의 머리 위치는 build와 같음').toBeLessThan(1);
+  await page.evaluate((layout) => {
+    window.__THREE_GAME_TEST_HOOKS__?.loadLayout(layout);
+    window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0);
+  }, { ...winning, placements: winning.placements.filter((p) => p.kind !== 'fan').map((p) => ({ ...p, id: p.id + 10 })) });
+  await waitPhase(page, 'result');
+  expect(headGap(fallen, await settleCamera(page)), 'PT-15 배치가 바뀐 프레임에 작동해도 넘어진 몸을 따라감').toBeLessThan(1);
   expect(errors).toEqual([]);
 });
 
@@ -423,6 +433,8 @@ test('PT-9~PT-12 네 명이 참가해서 한 판을 끝까지 하고 바로 다�
   for (const i of [1, 2, 3]) expect(xs[i] - xs[i - 1], `PT-9 P${i}-P${i + 1} 간격`).toBeGreaterThanOrEqual(60);
   expect(xs[3], 'PT-9 카드에 가리지 않음').toBeLessThan(card.x);
   await expectTags(page, [], '아무도 없는 시작 화면');
+  await expect(page.locator('.slot')).toHaveText(['F/A 참가', '빈자리', '빈자리', '빈자리']);
+  await expectContrast(page, '.slot', 4.5);
 
   await page.keyboard.press('KeyF');
   await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters[0].mood === 'cheer', undefined, { timeout: 1000 });
@@ -435,7 +447,7 @@ test('PT-9~PT-12 네 명이 참가해서 한 판을 끝까지 하고 바로 다�
   expect(partyOf(await diag(page)), 'PT-10 누른 순서대로 번호').toEqual(first);
   await expect(page.locator('.slot')).toHaveText(['P1 키보드 왼쪽', 'P2 패드 4', 'P3 키보드 오른쪽', 'P4 패드 2']);
   await expect(page.locator('.title-hint')).toContainText('자리가 다 찼어요');
-  await expectContrast(page, '.slot.joined', 4.5);
+  await expectContrast(page, '.slot', 4.5);
   await expectContrast(page, '.title-hint', 4.5);
   await expectTags(page, [0, 1, 2, 3], '네 명인 시작 화면');
   await shot(page, 'title-joined', PARTY);
@@ -470,11 +482,11 @@ test('PT-9~PT-12 네 명이 참가해서 한 판을 끝까지 하고 바로 다�
   await setPad(page, 0, { connected: false });
   await expect.poll(async () => (await diag(page)).gamepads, { intervals: [30] }).toBe(2);
   const before = await diag(page);
-  for (const key of ['KeyA', 'ArrowRight']) await page.keyboard.down(key);
+  for (const key of ['KeyD', 'ArrowRight']) await page.keyboard.down(key);
   for (const pad of [1, 3]) await setPad(page, pad, { stick: [0, -1] });
   await page.waitForTimeout(350);
   for (const pad of [1, 3]) await setPad(page, pad, { stick: [0, 0] });
-  for (const key of ['KeyA', 'ArrowRight']) await page.keyboard.up(key);
+  for (const key of ['KeyD', 'ArrowRight']) await page.keyboard.up(key);
   await waitFrames(page);
   const moved = await diag(page);
   moved.players.forEach((p, i) => {
@@ -583,7 +595,7 @@ test('PT-13·PT-14·PT-16 패드가 끊겨도 나머지는 계속하고, 다시 
   await expect(page.locator('.timer-box small'), 'PT-14 키 안내').toHaveText('Space · Start 길게: 작동!');
   await expect(page.locator('.player-card.p2 b')).toHaveText('P2 · 패드 2');
   const height = (await boxOf(page, '.player-card.p2')).height;
-  await page.keyboard.down('KeyA');
+  await page.keyboard.down('KeyD');
   for (const pad of [1, 3]) await setPad(page, pad, { stick: [0, -1] });
   await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters.slice(0, 3).every((c) => c.mood === 'walk'));
   await setPad(page, 1, { connected: false });
@@ -595,7 +607,7 @@ test('PT-13·PT-14·PT-16 패드가 끊겨도 나머지는 계속하고, 다시 
   expect(step(1), 'PT-13 끊긴 P2는 멈춤').toBe(0);
   for (const i of [0, 2]) expect(step(i), `PT-13 P${i + 1}은 계속 움직임`).toBeGreaterThan(0.1);
   expect(later.party.map((p) => p.connected), 'PT-13 연결 상태').toEqual([true, false, true]);
-  await page.keyboard.up('KeyA');
+  await page.keyboard.up('KeyD');
   await setPad(page, 3, { stick: [0, 0] });
   await expect(page.locator('.player-card.p2 .meta')).toHaveText('연결 끊김 · 다시 연결하고 A');
   await expect(page.locator('.name-tag.p2')).toHaveText('P2 연결 끊김');

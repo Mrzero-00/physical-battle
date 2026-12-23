@@ -143,7 +143,7 @@ test('AP-10·AP-13 줄인 움직임이면 걸어도 튀거나 깜빡이지 않�
   await enterBuild(page, 1);
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setReducedMotion(true));
   await page.keyboard.down('KeyD');
-  await page.waitForTimeout(80);
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters[0].mood === 'walk', undefined, { timeout: 500 });
   const samples = await sampleDiag(page, 1000, 50);
   await page.keyboard.up('KeyD');
   const p1 = samples.map((s) => s.d.art.characters[0]);

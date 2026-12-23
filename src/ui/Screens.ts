@@ -222,8 +222,8 @@ export class Screens {
     return esc(keyNames(this.devices, action).join(' · '));
   }
 
-  private keyCaps(action: KeyAction): string {
-    return keyNames(this.devices, action).map((k) => `<kbd>${esc(k)}</kbd>`).join('');
+  private keyCaps(action: KeyAction, devices = this.devices): string {
+    return keyNames(devices, action).map((k) => `<kbd>${esc(k)}</kbd>`).join('');
   }
 
   setLoading(text: string | null): void {
@@ -232,14 +232,15 @@ export class Screens {
   }
 
   title(slots: (string | null)[]): void {
-    this.setHtml(
-      this.ref('title', 't-slots'),
-      't-slots',
-      slots.map((device, i) => `<li class="slot p${i + 1}${device ? ' joined' : ''}">${device ? `<b>P${i + 1}</b> ${esc(device)}` : '빈자리'}</li>`).join(''),
-    );
-    const every = (action: KeyAction) => esc(keyNames(DEVICE_ORDER, action).join(' · '));
-    const first = slots.every((s) => s !== null) ? '<b>자리가 다 찼어요</b>' : `<span><b>참가</b> ${every('place')}</span>`;
-    this.setHtml(this.ref('title', 't-hint'), 't-hint', `${first}<span><b>나가기</b> ${every('cycle')}</span><span><b>시작</b> ${every('run')}</span>`);
+    const every = (action: KeyAction) => this.keyCaps(action, DEVICE_ORDER);
+    const next = slots.indexOf(null);
+    const seat = (device: string | null, i: number) => {
+      if (device) return `<li class="slot p${i + 1} joined"><b>P${i + 1}</b> ${esc(device)}</li>`;
+      return i === next ? `<li class="slot next">${every('place')} 참가</li>` : '<li class="slot">빈자리</li>';
+    };
+    this.setHtml(this.ref('title', 't-slots'), 't-slots', slots.map(seat).join(''));
+    const full = next < 0 ? '<b>자리가 다 찼어요</b>' : '';
+    this.setHtml(this.ref('title', 't-hint'), 't-hint', `${full}<span>나가기${every('cycle')}</span><span>시작${every('run')}</span>`);
   }
 
   goal(goal: GoalDef, index: number, total: number, secondsLeft: number, left: (kind: PartKind) => number): void {

@@ -223,6 +223,7 @@ export class Game {
     this.disposeSim();
     this.spectators = spectatorSpots(this.goal, this.build.layout);
     this.sim = new RunSim(this.R, this.goal, this.build.snapshot());
+    this.syncLayout();
     this.stage.startRun(this.sim);
     this.acc = 0;
     this.slowUntil = null;
@@ -536,13 +537,16 @@ export class Game {
     if (this.anyRunPressed()) this.resetToTitle();
   }
 
+  private syncLayout(): void {
+    const key = JSON.stringify(this.build.layout);
+    if (key === this.layoutKey) return;
+    this.layoutKey = key;
+    this.stage.setLayout(this.build.layout);
+  }
+
   private syncVisuals(dt: number): void {
     const building = this.phase === 'build' || this.phase === 'repair';
-    const key = JSON.stringify(this.build.layout);
-    if (key !== this.layoutKey) {
-      this.layoutKey = key;
-      this.stage.setLayout(this.build.layout);
-    }
+    this.syncLayout();
     PLAYER_COLORS.forEach((color, i) => {
       const p = this.build.players[i];
       const show = building && i < this.mode && p && !p.pose;

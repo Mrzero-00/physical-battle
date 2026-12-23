@@ -124,6 +124,12 @@ h2 {
   white-space: nowrap;
 }
 
+.slot.next {
+  background: var(--candy);
+  border-left-color: var(--gold);
+  color: var(--ink);
+}
+
 .slot.joined {
   border-left-color: var(--player);
   color: var(--ink);
@@ -203,8 +209,10 @@ button:active {
 }
 
 .title-hint {
+  align-items: center;
   margin: 12px 0 14px;
   font-size: 13px;
+  font-weight: 700;
 }
 
 .controls,
