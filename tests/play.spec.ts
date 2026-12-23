@@ -1195,6 +1195,8 @@ test('CL-4·CL-5·CL-7·CL-9~CL-11 패드로만 실패한 작동을 저장하고
   const after = await diag(page);
   expect(after.clip, 'CL-9 실패한 작동의 클립').toMatchObject({ hash: failed.run?.hash, matches: true, saved: 1, sound: false, problem: null });
   expect(after.canvas, 'CL-11 창 크기로 되돌아옴').toMatchObject({ clientWidth: 1100, clientHeight: 800, width: 1100, height: 800 });
+  const views = samples.filter((s) => s.clip.state === 'run').map((s) => s.roomRight);
+  expect(Math.max(...views) - Math.min(...views), 'CL-6 카메라가 연쇄를 따라감').toBeGreaterThan(100);
   const file = await openClip(page, download);
   expect([file.width, file.height], 'CL-11 창 크기와 상관없음').toEqual([1280, 720]);
   expect(file.name).toContain('_촛불끄기_실패_');
@@ -1211,7 +1213,9 @@ test('CL-4·CL-5·CL-7·CL-9~CL-11 패드로만 실패한 작동을 저장하고
   await waitPhase(page, 'repair');
   const repair = await diag(page);
   expect([repair.layout, repair.players[0].position], 'CL-11 수리하면 작동 전과 같음').toEqual([before.layout, before.players[0].position]);
-  await expect(note).toBeHidden();
+  await startRun(page, { placements: [], bodies: [] }, 8);
+  await waitPhase(page, 'result');
+  await expect(note, 'CL-11 다음 결과에는 안내 문구가 없음').toHaveText('');
   expect(downloads, 'CL-10 파일은 하나').toEqual([file.name]);
   expect(errors).toEqual([]);
 });

@@ -110,7 +110,7 @@ const planned = (to - from - (fast ? early - quiet - 60 : 0)) / 60 + (success ? 
 - [ ] CL-6 그림과 카메라: 파일에서 뽑은 개입, 성공, 마무리 그림이 서로 다르고(개입과 성공 1초 뒤는 1%, 성공과 마무리는 10% 넘게), 글자가 없는 곳(작동 부분은 가운데 400×300, 마무리는 왼쪽 절반)에 색 묶음이 16개 이상이라 빈 화면이 아닙니다. 개입 순간에는 그 사람의 머리가, 성공 순간에는 `clip.target`이 클립 화면 안에 있고 목표·단계·개입 글자 판에 가리지 않습니다. 마무리가 끝날 때 `camera.roomBounds.maxX`가 656보다 작습니다. calls ≤ 300입니다.
 - [ ] CL-7 소리: 키보드로 시작해 결과 화면에서 1.5초 조용히 있다가 저장한 파일의 소리를 풀면 작동 부분과 마무리의 최댓값이 각각 0.01 이상입니다. 패드로만 시작한 파일에는 소리 트랙이 없고 안내 문구가 보입니다.
 - [ ] CL-8 글자: `clip.texts`의 모든 글자가 3절의 크기이고 클립 화면 안에 있습니다. 판과의 대비가 4.5 이상이고(별은 모양으로 구분), 네 명이 나란히 서도 이름표끼리 겹치지 않습니다(단위 테스트). `-360` 그림 3장에서 목표, 누가 무엇을 했는지, 성공/실패, 게임 이름이 읽힙니다(이미지 확인).
-- [ ] CL-9 해시: 성공 클립과 실패 클립 모두 `clip.hash`가 `run.hash`, Node `simulate`의 hash와 같고 `clip.matches`가 true입니다.
+- [ ] CL-9 해시: 성공 클립과 실패 클립 모두 `clip.hash`가 `run.hash`, Node `simulate`의 hash와 같고 `clip.matches`가 true입니다. 해시가 다르면 다 만든 파일도 버립니다(단위 테스트).
 - [ ] CL-10 취소와 멈춤: 녹화 중에 작동 키를 누르거나 `visibilitychange`로 숨기면 `download`가 오지 않고, `clip.problem`이 각각 `cancelled`와 `hidden`이고, 5절의 문구가 보이고, 결과 화면의 `run.hash`와 끊김 표시, 사람이 선 자리가 그대로입니다. 그 뒤에 바로 저장할 수 있습니다. 녹화 중에 몸 굳히기 키를 또 눌러도 파일은 하나입니다.
 - [ ] CL-11 되돌리기: 1000×900 창에서 시작해 녹화 중에 창 크기를 바꾸고 패드를 끊어도 파일은 1280×720입니다. 끝나면 `canvas`의 크기가 창과 맞고, 수리로 넘어가면 배치와 서 있는 자리가 작동 전과 같으며 안내 문구가 없습니다.
 - [ ] CL-12 밖으로 보내지 않음: 페이지의 모든 요청이 `http://127.0.0.1:5188/`, `blob:`, `data:`이고, 클립을 시작한 뒤에는 `blob:`뿐입니다. `grep -rnE "\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource|RTCPeerConnection)\b" src` 출력이 없습니다.
@@ -119,7 +119,7 @@ const planned = (to - from - (fast ? early - quiet - 60 : 0)) / 60 + (success ? 
 ## 자동 테스트 계획
 | 실행 | 테스트 | 확인하는 것 |
 |---|---|---|
-| `test:sim` | 새 `tests/game/clip-plan`, `tests/game/clip-recorder`, `tests/render/clip-overlay`. `tests/game/result-keys`에 추가 | CL-2~CL-4, CL-8 |
+| `test:sim` | 새 `tests/game/clip-plan`, `tests/game/clip-recorder`, `tests/game/clip-studio`(소리 0.3초 기다리기, 18초 제한, 해시가 다르면 버리기), `tests/render/clip-overlay`. `tests/game/result-keys`에 추가 | CL-2~CL-4, CL-8~CL-10 |
 | `test:play` | "살린 작동을 클립으로"(제한 30초): P1은 키보드, P2는 패드. 목표 두 개를 건너뛰고 P2가 `rescue('stomp')`를 살린 뒤, 1배속으로 돌려놓고 버튼을 클릭해 저장 | CL-2, CL-4~CL-9, CL-12 |
 | `test:play` | "패드로만, 취소와 실패"(제한 15초): 빈 배치로 실패 → 형식 없음 → 취소(Start) → 숨김 → 1000×900 창에서 4배속으로 저장 → 수리. 키보드나 마우스를 한 번이라도 쓰면 소리가 풀리므로 끝까지 모의 패드만 씀 | CL-4, CL-5, CL-7, CL-9~CL-11 |
 
@@ -127,7 +127,7 @@ const planned = (to - from - (fast ? early - quiet - 60 : 0)) / 60 + (success ? 
 | 묶음 | 파일 |
 |---|---|
 | 코드 | 새 `src/game/clipPlan.ts`(구간과 속도), `src/game/clipRecorder.ts`(형식 고르기·녹화·내려받기), `src/game/clipStudio.ts`(클립 화면과 소리를 녹화기에 잇고, 그만두는 이유와 진단을 맡음), `src/render/clipOverlay.ts`(글자 자리 계산과 그리기를 나눔), `src/brand.ts`(게임 이름). 고침 `src/game/Game.ts`, `src/game/resultKeys.ts`, `src/audio/Sfx.ts`, `src/render/{Stage,palette}.ts`, `src/ui/Screens.ts`(`helpLine`·`NUDGES`를 밖에서 쓰게 함), `src/styles.css`, `index.html`, `src/vite-env.d.ts` |
-| 테스트 | 새 단위 테스트 3개, `tests/helpers/clip.ts`(내려받은 파일을 새 페이지에서 `<video>`와 `OfflineAudioContext`로 열기). 고침 `tests/game/result-keys.test.ts`. 추가 `tests/play.spec.ts`, `tests/visual.spec.ts`(글자색) |
+| 테스트 | 새 단위 테스트 4개, `tests/helpers/clip.ts`(내려받은 파일을 새 페이지에서 `<video>`와 `OfflineAudioContext`로 열기). 고침 `tests/game/result-keys.test.ts`. 추가 `tests/play.spec.ts`, `tests/visual.spec.ts`(글자색) |
 | 문서 | `README.md`, 앞 명세 네 개 맨 위의 한 줄, `m2-plan.md`, `m2-progress.md` |
 | 바꾸지 않음 | `src/sim/**`, `src/input/**`, `src/core/**`, `tests/sim/**`, `tests/fixtures/**`, `package.json`, `package-lock.json`, `playwright.config.ts`, `vitest.config.ts`, `.ax/**` |
 

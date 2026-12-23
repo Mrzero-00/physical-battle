@@ -1,6 +1,7 @@
 // 클립 촬영 (클립 화면에 그리기, 소리 연결, 녹화 진행과 그만두는 이유, 진단)
 import type { Sfx } from '../audio/Sfx';
 import { CLIP_SIZE, drawPlates, layoutClip, measureWith, type ClipView, type Plate } from '../render/clipOverlay';
+import type { RunOutcome } from '../sim/run';
 import type { ClipPlan } from './clipPlan';
 import { ClipRecorder, clipName, saveFile } from './clipRecorder';
 
@@ -34,6 +35,7 @@ export class ClipStudio {
   sound = false;
   file: ClipDiagnostics['file'] = null;
   problem: ClipProblem | null = null;
+  matches: boolean | null = null;
   private readonly recorder = new ClipRecorder();
   private readonly ctx: CanvasRenderingContext2D;
   private plates: Plate[] = [];
@@ -41,7 +43,6 @@ export class ClipStudio {
   private openedAt = 0;
   private rolledAt: number | null = null;
   private hash: string | null = null;
-  private matches: boolean | null = null;
   private saved = 0;
 
   constructor(
@@ -105,27 +106,21 @@ export class ClipStudio {
     this.recorder.stop(performance.now());
   }
 
-  compare(hash: string, expected: string): boolean {
+  end(problem: ClipProblem | null, hash: string, expected: Pick<RunOutcome, 'hash' | 'success'>, goal: string): void {
+    const { file } = this.recorder;
     this.hash = hash;
-    this.matches = hash === expected;
-    return this.matches;
-  }
-
-  save(goal: string, success: boolean): void {
-    const file = this.recorder.file;
-    if (!file) return;
-    const name = clipName(goal, success, file.type, new Date());
-    saveFile(file, name);
-    this.file = { name, bytes: file.size };
-    this.saved += 1;
-  }
-
-  close(problem: ClipProblem | null): void {
+    this.matches = hash === expected.hash;
+    this.problem = problem ?? (this.matches ? null : 'mismatch');
+    if (file && !this.problem) {
+      const name = clipName(goal, expected.success, file.type, new Date());
+      saveFile(file, name);
+      this.file = { name, bytes: file.size };
+      this.saved += 1;
+    }
     this.recorder.cancel();
     this.sfx.closeTap();
     this.canvas.hidden = true;
     this.state = 'idle';
-    this.problem = problem;
   }
 
   draw(view: ClipView): void {

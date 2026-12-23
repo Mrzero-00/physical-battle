@@ -142,6 +142,17 @@ describe('CL-3 실패하면 파일 대신 failed이고 다음에는 다른 형�
         fake.onstart?.();
         clip.stop(1000);
         clip.update(4001);
+        fake.ondataavailable?.({ data: new Blob(['클립']) });
+        fake.onstop?.();
+      },
+    ],
+    [
+      '파일을 만드는 중 오류',
+      (clip, fake) => {
+        fake.onstart?.();
+        clip.stop(1000);
+        fake.onerror?.();
+        fake.ondataavailable?.({ data: new Blob(['클립']) });
         fake.onstop?.();
       },
     ],

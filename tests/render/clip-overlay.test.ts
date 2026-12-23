@@ -145,6 +145,7 @@ describe('CL-8 마무리 카드', () => {
     expect(stuck?.runs[0].size).toBe(44);
     expect((stuck?.x ?? 0) + (stuck?.width ?? 0)).toBeLessThanOrEqual(CLIP_CARD.x);
     expectInside(plates);
+    expect(texts(plates).map((t) => t.text), '도움이 없으면 빈 줄도 없음').not.toContain('');
   });
 });
 

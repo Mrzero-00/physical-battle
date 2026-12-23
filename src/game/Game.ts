@@ -424,12 +424,9 @@ export class Game {
     if (this.phase !== 'clip' || !sim || !outcome) return;
     while (!sim.finished) sim.step();
     const hash = sim.outcome?.hash ?? '';
-    const same = clips.compare(hash, outcome.hash);
-    if (!same) console.error('클립 해시 불일치', hash, outcome.hash);
-    const end = problem ?? (same ? null : 'mismatch');
-    if (!end) clips.save(this.goal.title, outcome.success);
-    clips.close(end);
-    this.clipNote = end ? CLIP_NOTES[end] : `저장했어요: ${clips.file?.name}${clips.sound ? '' : ' · 소리 없이 저장했어요. 창을 한 번 클릭하면 다음부터 소리가 들어가요'}`;
+    clips.end(problem, hash, outcome, this.goal.title);
+    if (!clips.matches) console.error('클립 해시 불일치', hash, outcome.hash);
+    this.clipNote = clips.problem ? CLIP_NOTES[clips.problem] : `저장했어요: ${clips.file?.name}${clips.sound ? '' : ' · 소리 없이 저장했어요. 창을 한 번 클릭하면 다음부터 소리가 들어가요'}`;
     this.stage.setClipping(false);
     this.settleRun(sim, true);
     this.characters = this.lastStands.map((c) => ({ ...c }));
