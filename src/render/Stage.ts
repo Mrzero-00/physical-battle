@@ -358,8 +358,9 @@ export class Stage {
     this.pathBall.quaternion.set(at.rotation.x, at.rotation.y, at.rotation.z, at.rotation.w);
   }
 
-  pathPoint(): ScreenPoint | null {
-    return this.pathBall?.visible ? this.project(this.pathBall.position) : null;
+  pathShown(): { path: 'loop' | 'line' | null; ghost: ScreenPoint | null } {
+    const ghost = this.pathBall?.visible ? this.project(this.pathBall.position) : null;
+    return { path: this.pathDots?.visible ? (ghost ? 'loop' : 'line') : null, ghost };
   }
 
   setCharacters(views: CharacterView[]): void {

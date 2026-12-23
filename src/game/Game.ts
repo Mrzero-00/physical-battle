@@ -1060,7 +1060,7 @@ export class Game {
               stars: this.resultStars,
             }
           : null,
-      guide: { hints: this.hints, path: this.pathState(), ghost: this.stage.pathPoint() },
+      guide: { hints: this.hints, ...this.stage.pathShown() },
       resultLock: this.phase === 'result' ? this.resultKeys.lock : 0,
       replay: { ...this.replayState },
       clip: this.clips.diagnostics(this.phase === 'clip' ? this.stage.targetPoint(this.goal.target) : null),
