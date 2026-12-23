@@ -161,23 +161,23 @@ simulate(R, goal, layout, { nudges? }?);
 - `players[i].position`은 작동 중에도 서 있는 자리입니다.
 
 ## 수용 기준 (테스트 이름이나 expect 메시지에 IV 번호를 넣음)
-- [ ] IV-1 하네스 4개가 통과하고 console error·pageerror가 0입니다. 기존 검사는 위에 적은 줄만 고칩니다(새 검사를 더하는 것은 괜찮음). `artifacts/m2/`에 `nudge-4p`, `last-chance`, `nudge-result`, `cat` png가 생깁니다.
-- [ ] IV-2 개입을 쓰지 않은 결과가 그대로입니다. `git diff --quiet 693b9bc -- tests/sim/golden.test.ts tests/fixtures/sim-golden.json tests/fixtures/m1-solutions.ts src/sim/data/room.ts src/sim/layout.ts src/sim/math.ts src/sim/hash.ts`의 종료 코드가 0이고 `golden`이 통과합니다. 기록된 9개와 약한 배치 8개를 `players: 4`로 돌려, 창을 끝까지 기다린 것과 바로 끝낸 것이 모두 옵션 없는 작동과 hash·endTick이 같습니다.
-- [ ] IV-3 같은 기록은 같은 결과입니다. `nudge()`로 쓴 작동, `nudges`를 넘긴 Node `simulate`, 브라우저의 리플레이와 건너뛴 리플레이의 hash·endTick·stages·nudges가 같습니다. 창에서 쓴 기록, 두 명이 같은 틱에 쓴 기록, 창 없이 최대 틱 직전에 쓴 기록을 포함합니다.
-- [ ] IV-4 3절과 4절 표의 모든 행에 단위 테스트가 있습니다(소리·화면 부분은 브라우저 테스트). 곁 1.5 m, 입김 1.8 m·코사인 0.8, 점프 1.2 m는 경계 안팎을 확인하고, 더한 속도는 식과 1e-6 안에서 같습니다. 입김 조준, 달리는 자동차와 선풍기의 45° 한계, 아직 켜지지 않은 선풍기에는 통하지 않는 것도 확인합니다.
-- [ ] IV-5 개입으로 움직인 부품은 `chain`에 `cause`와 함께 한 번 들어가고 `stages`가 그만큼 늘며, 개입 자체는 `chain`에 없습니다. 개입은 촛불에 속도를 주지 않습니다. 할아버지 3 m 안에서 3 m/s보다 빠르게 떨어지는 부품에 점프를 써도 그 틱에 깨지 않습니다.
-- [ ] IV-6 부품 없이는 이길 수 없습니다. 세 목표의 빈 배치에서 시작 물체를 겨눈 무작위 개입 1~4번을 목표마다 100회 돌려 한 번도 성공하지 않고, 창도 열리지 않습니다. 시작 공을 개입으로 TV 버튼에 넣으면 `foul`이 한 번 나옵니다.
-- [ ] IV-7 측정 `BALANCE=1 npx vitest run tests/sim/balance.test.ts`가 3분 안에 끝나고 `artifacts/m2/balance.json`에 두 가지를 남깁니다. 숫자는 통과 조건이 아니라 보고 값입니다.
+- [x] IV-1 하네스 4개가 통과하고 console error·pageerror가 0입니다. 기존 검사는 위에 적은 줄만 고칩니다(새 검사를 더하는 것은 괜찮음). `artifacts/m2/`에 `nudge-4p`, `last-chance`, `nudge-result`, `cat` png가 생깁니다.
+- [x] IV-2 개입을 쓰지 않은 결과가 그대로입니다. `git diff --quiet 693b9bc -- tests/sim/golden.test.ts tests/fixtures/sim-golden.json tests/fixtures/m1-solutions.ts src/sim/data/room.ts src/sim/layout.ts src/sim/math.ts src/sim/hash.ts`의 종료 코드가 0이고 `golden`이 통과합니다. 기록된 9개와 약한 배치 8개를 `players: 4`로 돌려, 창을 끝까지 기다린 것과 바로 끝낸 것이 모두 옵션 없는 작동과 hash·endTick이 같습니다.
+- [x] IV-3 같은 기록은 같은 결과입니다. `nudge()`로 쓴 작동, `nudges`를 넘긴 Node `simulate`, 브라우저의 리플레이와 건너뛴 리플레이의 hash·endTick·stages·nudges가 같습니다. 창에서 쓴 기록, 두 명이 같은 틱에 쓴 기록, 창 없이 최대 틱 직전에 쓴 기록을 포함합니다.
+- [x] IV-4 3절과 4절 표의 모든 행에 단위 테스트가 있습니다(소리·화면 부분은 브라우저 테스트). 곁 1.5 m, 입김 1.8 m·코사인 0.8, 점프 1.2 m는 경계 안팎을 확인하고, 더한 속도는 식과 1e-6 안에서 같습니다. 입김 조준, 달리는 자동차와 선풍기의 45° 한계, 아직 켜지지 않은 선풍기에는 통하지 않는 것도 확인합니다.
+- [x] IV-5 개입으로 움직인 부품은 `chain`에 `cause`와 함께 한 번 들어가고 `stages`가 그만큼 늘며, 개입 자체는 `chain`에 없습니다. 개입은 촛불에 속도를 주지 않습니다. 할아버지 3 m 안에서 3 m/s보다 빠르게 떨어지는 부품에 점프를 써도 그 틱에 깨지 않습니다.
+- [x] IV-6 부품 없이는 이길 수 없습니다. 세 목표의 빈 배치에서 시작 물체를 겨눈 무작위 개입 1~4번을 목표마다 100회 돌려 한 번도 성공하지 않고, 창도 열리지 않습니다. 시작 공을 개입으로 TV 버튼에 넣으면 `foul`이 한 번 나옵니다.
+- [x] IV-7 측정 `BALANCE=1 npx vitest run tests/sim/balance.test.ts`가 3분 안에 끝나고 `artifacts/m2/balance.json`에 두 가지를 남깁니다. 숫자는 통과 조건이 아니라 보고 값입니다.
   - 살리기: 끊긴 배치 48개(`tests/fixtures/broken-chains.json`)의 창에서 한 번 개입해 연쇄가 이어진 비율과 살릴 수 있던 배치 수
   - 쉬운 승리: 부품 한두 개짜리 약한 배치 8개(`tests/fixtures/weak-layouts.ts`)에서 한 번 개입해 이긴 비율
-- [ ] IV-8 `tests/fixtures/m2-rescues.ts`의 배치가 기록대로 재현됩니다. 입김·점프·박수마다 살리는 것 1개 이상, 그중 창에서 살리는 것 1개 이상, M1 해법을 망치는 것 1개 이상입니다. 창에서 살리는 것 1개는 서는 자리 ±0.3 m, 방향 ±15°의 27가지에서 모두 성공합니다(사람이 맞힐 수 있는 여유).
-- [ ] IV-9 고양이: 5절 표의 모든 행에 단위 테스트가 있고, 부품 12종, 예산 0·1·1마리, 팔레트와 모양 검사(`purity`, `palette`, `shapes`)가 통과합니다.
-- [ ] IV-10 결과 화면: 작동 중부터 `resultLock`이 0이 될 때까지 매 프레임 `KeyR`·`KeyF`·`Space`를 눌러도 `phase`가 result이고 `goalIndex`가 그대로입니다. 그 뒤 `R`은 0.6초 눌러야 건너뛰고, 클릭은 잠금 중에도 됩니다.
-- [ ] IV-11 4인 브라우저: 걷기만 하면 hash가 걷지 않은 작동과 같습니다. 곁에서 쓴 개입이 `run.nudges`에 남고 hash가 Node와 같습니다. 멀리서 누르면 `nudge`가 `far`이고 기록이 없습니다. 굳은 사람은 `frozen`입니다. 끊긴 자리를 이어받은 A로는 기록이 늘지 않습니다. 촛불 앞에서 입김을 불면 `직접은 반칙!`이 보이고 `audio.whistle`이 늡니다.
-- [ ] IV-12 창: 배너와 `lastChance`가 함께 나타나고 그동안 `run.tick`이 그대로입니다. 개입하면 사라지고 `tick`이 다시 늘며, 작동 키를 0.6초 누르면 result입니다. 전원이 굳은 작동에는 나타나지 않습니다.
-- [ ] IV-13 화면: 새 문구의 글자 대비 4.5 이상, 방 네 구석에 서도 작동 중 머리와 이름표가 화면 안, 고양이가 없는 배치에는 박수 안내가 없음, TV 목표의 부품 10종이 플레이어 카드와 겹치지 않음, 줄인 움직임이면 lift 0·입자 0, calls ≤ 300(스트레스 280), triangles ≤ 750,000.
-- [ ] IV-14 시간과 금지: 측정을 뺀 새 vitest 테스트의 합이 15초 이하, 새 브라우저 테스트 2개의 제한 시간 합이 60초 이하. `git diff --quiet 693b9bc -- package.json package-lock.json` 종료 코드 0. AC-5·AC-7, AP-5의 세 명령, AP-16의 파일 확장자 검사, AP-17의 주석 규칙, PT-19의 grep이 통과합니다(비교 기준만 `693b9bc`).
-- [ ] IV-15 README에 개입 키 표, 곁에서만 쓸 수 있다는 설명, 마지막 기회, 고친 단계 설명(64줄)과 건너뛰기 설명(54줄), 플레이테스트에서 볼 것이 있고, 요약 표에 `개입` 열이 있습니다.
+- [x] IV-8 `tests/fixtures/m2-rescues.ts`의 배치가 기록대로 재현됩니다. 입김·점프·박수마다 살리는 것 1개 이상, 그중 창에서 살리는 것 1개 이상, M1 해법을 망치는 것 1개 이상입니다. 창에서 살리는 것 1개는 서는 자리 ±0.3 m, 방향 ±15°의 27가지에서 모두 성공합니다(사람이 맞힐 수 있는 여유).
+- [x] IV-9 고양이: 5절 표의 모든 행에 단위 테스트가 있고, 부품 12종, 예산 0·1·1마리, 팔레트와 모양 검사(`purity`, `palette`, `shapes`)가 통과합니다.
+- [x] IV-10 결과 화면: 작동 중부터 `resultLock`이 0이 될 때까지 매 프레임 `KeyR`·`KeyF`·`Space`를 눌러도 `phase`가 result이고 `goalIndex`가 그대로입니다. 그 뒤 `R`은 0.6초 눌러야 건너뛰고, 클릭은 잠금 중에도 됩니다.
+- [x] IV-11 4인 브라우저: 걷기만 하면 hash가 걷지 않은 작동과 같습니다. 곁에서 쓴 개입이 `run.nudges`에 남고 hash가 Node와 같습니다. 멀리서 누르면 `nudge`가 `far`이고 기록이 없습니다. 굳은 사람은 `frozen`입니다. 끊긴 자리를 이어받은 A로는 기록이 늘지 않습니다. 촛불 앞에서 입김을 불면 `직접은 반칙!`이 보이고 `audio.whistle`이 늡니다.
+- [x] IV-12 창: 배너와 `lastChance`가 함께 나타나고 그동안 `run.tick`이 그대로입니다. 개입하면 사라지고 `tick`이 다시 늘며, 작동 키를 0.6초 누르면 result입니다. 전원이 굳은 작동에는 나타나지 않습니다.
+- [x] IV-13 화면: 새 문구의 글자 대비 4.5 이상, 방 네 구석에 서도 작동 중 머리와 이름표가 화면 안, 고양이가 없는 배치에는 박수 안내가 없음, TV 목표의 부품 10종이 플레이어 카드와 겹치지 않음, 줄인 움직임이면 lift 0·입자 0, calls ≤ 300(스트레스 280), triangles ≤ 750,000.
+- [x] IV-14 시간과 금지: 측정을 뺀 새 vitest 테스트의 합이 15초 이하, 새 브라우저 테스트 2개의 제한 시간 합이 60초 이하. `git diff --quiet 693b9bc -- package.json package-lock.json` 종료 코드 0. AC-5·AC-7, AP-5의 세 명령, AP-16의 파일 확장자 검사, AP-17의 주석 규칙, PT-19의 grep이 통과합니다(비교 기준만 `693b9bc`).
+- [x] IV-15 README에 개입 키 표, 곁에서만 쓸 수 있다는 설명, 마지막 기회, 고친 단계 설명(64줄)과 건너뛰기 설명(54줄), 플레이테스트에서 볼 것이 있고, 요약 표에 `개입` 열이 있습니다.
 
 ## 자동 테스트 계획
 | 실행 | 테스트 | 확인하는 것 |
