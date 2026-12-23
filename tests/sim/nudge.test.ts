@@ -464,6 +464,10 @@ describe('IV-2·IV-4 마지막 기회', () => {
     const o = finish(sim);
     expect(o.nudges.map((n) => [n.tick, n.player])).toEqual([[opened, 0], [o.nudges[1].tick, 1]]);
     same(simulate(R, goal(id), layout, { nudges: o.nudges }), o, '창에서 쓴 기록의 재생');
+    const again = new RunSim(R, goal(id), layout, { players: 2 });
+    const ball = again.entityPosition(again.entities.find((e) => e.role === 'starter') as SimEntity);
+    expect([0, 1].map((player) => again.checkNudge(player, 'stomp', Math.round(ball.x * 1000), Math.round(ball.z * 1000), 0)), '다시 작동하면 모두 새 기회').toEqual(['ok', 'ok']);
+    again.dispose();
   });
 
   test('창에서 쓰든 그 전에 쓰든 적용되는 순간 정지 틱을 처음부터 다시 센다', async () => {

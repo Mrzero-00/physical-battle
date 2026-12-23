@@ -757,6 +757,8 @@ test('IV-3·IV-10·IV-11 네 명이 작동 중에 걷고 개입하고, 리플레
   const helpers = page.locator('.helper');
 
   const walked: Layout = { ...rescue('puff'), bodies: [{ player: 3, pose: 'pillar', gx: 6, gz: 12, yMm: 0, rot: 20 }] };
+  const standing = (d: Diag) => d.players.slice(0, 3).map((p) => p.position);
+  const before = standing(await diag(page));
   await startRun(page, walked, 1);
   const lateJoin = async () => {
     await expect(helpers.nth(3)).toHaveText('P4굳음');
@@ -775,10 +777,11 @@ test('IV-3·IV-10·IV-11 네 명이 작동 중에 걷고 개입하고, 리플레
   expect(atCandle.run?.nudges, 'IV-11 멀리서 누르기, 굳은 사람, 이어받은 A는 기록이 없음').toEqual([]);
   expect(atCandle.audio, 'IV-11 이어받은 A는 입김이 아님').toMatchObject({ puff: 0, whistle: 0 });
   await tapTogether(page, [[0, 'y'], [0, 'a']]);
+  await tapPad(page, 0, 'a');
   await expect(page.locator('.popup', { hasText: '직접은 반칙!' })).toBeVisible();
   await expectContrast(page, '.popup', 4.5);
   const foul = await diag(page);
-  expect(foul.audio, 'IV-11 촛불에 직접, 두 키를 같이 누르면 입김 하나만').toMatchObject({ puff: 1, stomp: 0, whistle: 1 });
+  expect(foul.audio, 'IV-11 촛불에 직접, 두 키를 같이 누르면 입김 하나만, 0.5초 안에는 다시 못 씀').toMatchObject({ puff: 1, stomp: 0, whistle: 1 });
   expect(foul.art.characters[1].mood).toBe('puff');
   await expect.poll(async () => (await diag(page)).art.characters[1].mood, { intervals: [30] }).toBe('watch');
 
@@ -805,8 +808,10 @@ test('IV-3·IV-10·IV-11 네 명이 작동 중에 걷고 개입하고, 리플레
   expect((await diag(page)).phase, 'IV-10 짧게 누른 R').toBe('result');
   expect(await page.locator('[data-act="skip"]').evaluate((e: HTMLElement) => e.style.getPropertyValue('--fill'))).toBe('0%');
 
+  expect(standing(failed), '결과에서는 마지막에 선 자리').toEqual(standing(atCandle));
   await page.keyboard.press('Space');
   await waitPhase(page, 'repair');
+  expect(standing(await diag(page)), '수리하면 작동 전 자리').toEqual(before);
   const layout = rescue('puff');
   await startRun(page, layout, 8);
   await waitLastChance(page);
@@ -815,8 +820,17 @@ test('IV-3·IV-10·IV-11 네 명이 작동 중에 걷고 개입하고, 리플레
   expect(ready.players.map((p) => p.nudge), 'IV-11 곁에 선 두 사람').toEqual(['far', 'ok', 'ok', 'far']);
   await expect(page.locator('.helper.near')).toHaveCount(2);
   for (const selector of ['.helper.near b', '.helper.near span', '.helper.near kbd']) await expectContrast(page, selector, 4.5);
-  await tapTogether(page, [[0, 'a'], [3, 'y']]);
+  await tapPad(page, 0, 'x');
+  await setPad(page, 3, { connected: false });
+  await setPad(page, 1, { connected: true });
+  await tapPad(page, 1, 'a');
+  const taken = await diag(page);
+  expect(partyOf(taken), 'IV-11 곁에 선 자리를 이어받기').toEqual(['kb-left', 'pad0', 'pad1', 'pad2']);
+  expect(taken.run?.nudges, 'IV-11 곁에서 이어받은 A도 기록이 없음').toEqual([]);
+  expect(taken.run?.lastChance ?? 0, '창이 닫히기까지 남은 틱').toBeGreaterThan(30);
+  await tapTogether(page, [[0, 'a'], [1, 'y']]);
   const both = await diag(page);
+  expect(both.audio.clap, '고양이가 없으면 박수 키는 아무 일도 없음').toBe(0);
   expect(both.run?.nudges.map((n) => [n.player, n.kind, n.tick]), 'IV-3 두 명이 같은 틱에').toEqual([[1, 'puff', ready.run?.tick], [2, 'stomp', ready.run?.tick]]);
   await waitFrames(page, 6);
   await shot(page, 'nudge-4p', PARTY);
@@ -873,6 +887,7 @@ test('IV-12·IV-13 마지막 기회를 그만두고, 모두 굳으면 건너뛰�
 
   await startRun(page, rescue('puff'), 8);
   await expect(box).toBeHidden();
+  await page.keyboard.down('Space');
   const opened = await waitLastChance(page);
   await expect(box).toBeVisible();
   await expect(box).toContainText('마지막 기회!');
@@ -882,6 +897,8 @@ test('IV-12·IV-13 마지막 기회를 그만두고, 모두 굳으면 건너뛰�
   for (const selector of ['.last-chance span', '.last-chance strong', '.last-chance small', '.last-chance kbd', '.helper b', '.helper span', '.helper kbd']) await expectContrast(page, selector, 4.5);
   await settleCamera(page);
   await shot(page, 'last-chance', PARTY);
+  expect(await gauge(), 'IV-12 창이 열리기 전부터 누르던 작동 키는 세지 않음').toBe(0);
+  await page.keyboard.up('Space');
   await setPad(page, 0, { buttons: { start: true } });
   await expect.poll(gauge, { intervals: [30] }).toBeGreaterThan(10);
   await setPad(page, 0, { connected: false });

@@ -196,7 +196,7 @@ simulate(R, goal, layout, { nudges? }?);
 | 게임·입력 | `src/game/Game.ts`, `src/game/session.ts`, 새 `src/game/resultKeys.ts`, `src/input/Input.ts`(부품 바꾸기 키를 누르고 있는지) |
 | 렌더 | `src/render/palette.ts`, `src/render/meshes.ts`, `src/render/character.ts`, `src/render/effects.ts`(필요하면), `src/render/Stage.ts` |
 | 화면·소리 | `src/ui/Screens.ts`, `src/styles.css`, `src/audio/Sfx.ts`, `src/vite-env.d.ts` |
-| 테스트 | 새 `tests/sim/{nudge,cat,rescue,balance}.test.ts`, `tests/game/result-keys.test.ts`, `tests/fixtures/{m2-rescues,weak-layouts}.ts`, `tests/fixtures/broken-chains.json`. 고침 `tests/render/palette.test.ts`, `tests/sim/purity.test.ts`, `tests/helpers/game.ts`. 추가 `tests/play.spec.ts`, `tests/render/character.test.ts`, `tests/game/input.test.ts` |
+| 테스트 | 새 `tests/sim/{nudge,cat,rescue,balance}.test.ts`, `tests/game/result-keys.test.ts`, `tests/fixtures/{m2-rescues,weak-layouts}.ts`, `tests/fixtures/broken-chains.json`. 고침 `tests/render/palette.test.ts`, `tests/sim/purity.test.ts`, `tests/helpers/game.ts`. 추가 `tests/play.spec.ts`, `tests/helpers/pads.ts`, `tests/render/character.test.ts`, `tests/game/input.test.ts` |
 | 문서 | `README.md`, `m1-prototype.md`·`art-pass.md`·`m2-party.md` 맨 위의 한 줄, `m2-plan.md`, `m2-progress.md` |
 | 바꾸지 않음 | `tests/sim/golden.test.ts`, `tests/fixtures/{sim-golden.json,m1-solutions.ts}`, `src/sim/data/room.ts`, `src/sim/{layout,math,hash}.ts`, `package.json`, `package-lock.json`, `vitest.config.ts`, `playwright.config.ts`, `.ax/**` |
 

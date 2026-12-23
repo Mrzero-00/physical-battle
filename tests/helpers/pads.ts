@@ -56,7 +56,10 @@ export async function waitFrames(page: Page, count = 2): Promise<void> {
 }
 
 export async function tapPad(page: Page, index: number, button: PadButton): Promise<void> {
-  await tapTogether(page, [[index, button]]);
+  await setPad(page, index, { buttons: { [button]: true } });
+  await waitFrames(page);
+  await setPad(page, index, { buttons: { [button]: false } });
+  await waitFrames(page);
 }
 
 export async function tapTogether(page: Page, presses: [number, PadButton][]): Promise<void> {
