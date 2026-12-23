@@ -496,7 +496,7 @@ export class Game {
     this.stage.setProps(this.props);
     this.stage.setFocus(sim.focusPoint());
     this.bannerTime -= dt;
-    this.screens.action(sim.chain.filter((c) => sim.entities[c.entity].trackable).length, sim.chain, this.bannerTime > 0 && this.phase === 'action');
+    this.screens.action(sim.stages, sim.chain, this.bannerTime > 0 && this.phase === 'action');
     if (sim.finished) this.finishRun(this.phase === 'replay');
   }
 
@@ -649,7 +649,7 @@ export class Game {
             tick: sim.tick,
             success: sim.successTick !== null,
             reason: sim.reason,
-            stages: sim.chain.filter((x) => sim.entities[x.entity].trackable).length,
+            stages: sim.stages,
             chain: sim.chain.filter((x) => sim.entities[x.entity].trackable).map((x) => x.label),
             breakPoint: null,
             hash: null,

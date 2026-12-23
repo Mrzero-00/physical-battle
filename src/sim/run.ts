@@ -1,4 +1,4 @@
-// 작동 단계 물리 시뮬레이션 (결정론 스텝·장치·원인 기반 연쇄 추적·판정·별·해시)
+// 작동 단계 물리 시뮬레이션 (결정론 스텝·장치·원인 기반 연쇄 추적·개입·판정·별·해시)
 import type { Collider, ColliderDesc, RigidBody, World } from '@dimforge/rapier3d-deterministic-compat';
 import type { GoalDef, GoalId, TargetProp } from './data/goals';
 import { LAUNCH, MOTOR, PARTS, POSES, SQUEAK_COOLDOWN, WIND, type Behavior, type BodyDef, type ShapeDef, type SolidDef } from './data/parts';
@@ -6,6 +6,21 @@ import { FURNITURE, NOISE_RADIUS, PROPS, ROOM, type Box3 } from './data/room';
 import { fnv1a, quantize } from './hash';
 import { canonicalPlacements, gridPosition, type Layout } from './layout';
 import { add, dot, length, mulQuat, rollQuat, rotateByQuat, rotateYaw, scale, vec, yawQuat, type Quat, type Vec3 } from './math';
+import {
+  LAST_CHANCE_TICKS,
+  NEAR_CHAIN,
+  NUDGE_EXTRA_TICKS,
+  NUDGE_KINDS,
+  aimPuff,
+  carTurn,
+  flatDistance,
+  inReach,
+  kick,
+  type Nudge,
+  type NudgeKind,
+  type NudgeRecord,
+  type NudgeResult,
+} from './nudge';
 import type { Rapier } from './rapier';
 
 export const TICK_RATE = 60;
@@ -20,6 +35,7 @@ export const MOVE_SPIN = 1.0;
 const IMPACT_MIN_MASS = 0.5;
 const IMPACT_FALL_SPEED = 3.0;
 const BUTTON_SPEED = 0.15;
+const NUDGE_MARK = -2;
 const PLAYER_COLORS = ['#ff7a5c', '#3cc6b4'];
 
 export type EntityRole = 'room' | 'prop' | 'fixture' | 'starter' | 'part' | 'body';
@@ -72,6 +88,8 @@ export type SimEvent =
   | { type: 'impact'; entity: number; position: Vec3; strength: number }
   | { type: 'squeak'; entity: number; position: Vec3 }
   | { type: 'launch'; entity: number; position: Vec3 }
+  | { type: 'nudge'; nudge: NudgeRecord }
+  | { type: 'foul'; position: Vec3 }
   | { type: 'prop'; prop: TargetProp; reason: JudgeReason; position: Vec3 }
   | { type: 'goal'; goal: GoalId; reason: JudgeReason; position: Vec3 };
 
@@ -95,7 +113,14 @@ export interface RunOutcome {
   stars: [boolean, boolean, boolean];
   starCount: number;
   breakPoint: { entity: number; key: string; label: string; position: Vec3 } | null;
+  nudges: NudgeRecord[];
   hash: string;
+}
+
+export interface RunOptions {
+  endless?: boolean;
+  players?: number;
+  nudges?: NudgeRecord[];
 }
 
 interface SensorRef {
@@ -142,7 +167,9 @@ export class RunSim {
   successTick: number | null = null;
   reason: JudgeReason | null = null;
   finished = false;
+  lastChance: number | null = null;
   outcome: RunOutcome | null = null;
+  readonly nudges: NudgeRecord[] = [];
 
   private readonly owner = new Map<number, number>();
   private readonly sensors: SensorRef[] = [];
@@ -153,13 +180,17 @@ export class RunSim {
   private candleTouched = false;
   private lastActivation = 0;
   private quietTicks = 0;
+  private maxTick = MAX_TICKS;
+  private pending: NudgeRecord[];
+  private fouled = false;
 
   constructor(
     private readonly R: Rapier,
     readonly goal: GoalDef,
     readonly layout: Layout,
-    private readonly options: { endless?: boolean } = {},
+    private readonly options: RunOptions = {},
   ) {
+    this.pending = (options.nudges ?? []).map((n) => ({ ...n }));
     this.world = new R.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = 1 / TICK_RATE;
     this.buildRoom();
@@ -176,9 +207,19 @@ export class RunSim {
     }
   }
 
+  get stages(): number {
+    return this.chain.filter((c) => this.entities[c.entity].trackable).length;
+  }
+
   step(): SimEvent[] {
     if (this.finished) return [];
     const events: SimEvent[] = [];
+    if (this.applyNudges(events)) this.lastChance = null;
+    if (this.lastChance !== null) {
+      this.lastChance -= 1;
+      if (this.lastChance <= 0) this.finish();
+      return events;
+    }
     this.applyDevices(events);
     this.world.step();
     this.tick += 1;
@@ -209,6 +250,8 @@ export class RunSim {
       }
     }
     for (const c of this.chain) values.push(c.entity, c.tick);
+    if (this.nudges.length > 0) values.push(NUDGE_MARK, this.nudges.length);
+    for (const n of this.nudges) values.push(n.tick, n.player, NUDGE_KINDS.indexOf(n.kind), n.xMm, n.zMm, n.rot);
     return fnv1a(values);
   }
 
@@ -222,8 +265,111 @@ export class RunSim {
     return this.entityPosition(this.entities[last.entity]);
   }
 
+  checkNudge(player: number, kind: NudgeKind, xMm: number, zMm: number, rot: number): NudgeResult {
+    if (player >= (this.options.players ?? 0)) return 'closed';
+    const result = this.judgeNudge({ player, kind, xMm, zMm, rot });
+    const waiting = this.pending.some((n) => n.player === player);
+    return waiting && result !== 'closed' ? 'used' : result;
+  }
+
+  nudge(player: number, kind: NudgeKind, xMm: number, zMm: number, rot: number): NudgeResult {
+    const result = this.checkNudge(player, kind, xMm, zMm, rot);
+    if (result === 'ok') this.pending.push({ tick: this.tick, player, kind, xMm, zMm, rot });
+    return result;
+  }
+
+  aimPuff(xMm: number, zMm: number, facing: number): number {
+    return aimPuff(this.movable().map((d) => toVec(d.body.translation())), xMm, zMm, facing);
+  }
+
+  targetInReach(kind: NudgeKind, xMm: number, zMm: number, rot: number): Vec3 | null {
+    const e = this.entities.find((x) => x.key === this.goal.target);
+    const position = e && this.entityPosition(e);
+    return position && inReach({ player: 0, kind, xMm, zMm, rot }, position) ? position : null;
+  }
+
+  endLastChance(): void {
+    if (this.lastChance !== null && this.pending.length === 0) this.finish();
+  }
+
   dispose(): void {
     this.world.free();
+  }
+
+  private movable(): DynamicRef[] {
+    return this.dynamics.filter((d) => this.entities[d.entity].role === 'starter' || this.entities[d.entity].trackable);
+  }
+
+  private nudgeHits(n: Nudge): DynamicRef[] {
+    return n.kind === 'clap' ? [] : this.movable().filter((d) => inReach(n, d.body.translation()));
+  }
+
+  private nearestInChain(n: Nudge): number | null {
+    let found: number | null = null;
+    let best = NEAR_CHAIN;
+    for (const e of this.entities) {
+      if (!e.active) continue;
+      for (const sb of e.bodies) {
+        const d = flatDistance(n, sb.body.translation());
+        if (d > best || (found !== null && d === best)) continue;
+        found = e.index;
+        best = d;
+      }
+    }
+    return found;
+  }
+
+  private judgeNudge(n: Nudge): NudgeResult {
+    if (this.finished || this.successTick !== null) return 'closed';
+    if (this.isFrozen(n.player)) return 'frozen';
+    if (this.nudges.some((done) => done.player === n.player)) return 'used';
+    if (this.nearestInChain(n) === null) return 'far';
+    return this.nudgeHits(n).length > 0 ? 'ok' : 'miss';
+  }
+
+  private isFrozen(player: number): boolean {
+    return this.layout.bodies.some((b) => b.player === player);
+  }
+
+  private applyNudges(events: SimEvent[]): boolean {
+    const due = this.pending.filter((n) => n.tick === this.tick).sort((a, b) => a.player - b.player);
+    if (due.length === 0) return false;
+    this.pending = this.pending.filter((n) => n.tick !== this.tick);
+    const before = this.nudges.length;
+    for (const n of due) if (this.judgeNudge(n) === 'ok') this.applyNudge(n, events);
+    return this.nudges.length > before;
+  }
+
+  private applyNudge(n: NudgeRecord, events: SimEvent[]): void {
+    const cause = this.nearestInChain(n) as number;
+    this.nudges.push({ ...n });
+    this.quietTicks = 0;
+    this.maxTick = Math.max(this.maxTick, this.tick + NUDGE_EXTRA_TICKS);
+    events.push({ type: 'nudge', nudge: { ...n } });
+    for (const d of this.nudgeHits(n)) {
+      const e = this.entities[d.entity];
+      if (n.kind === 'puff' && this.isRunning(e, 'motor', MOTOR.seconds)) this.turn(d, n.rot);
+      else this.push(d, kick(n, d.body.translation(), d.mass));
+      if (e.active && e.behavior === 'squeaker' && this.tick - e.lastSqueak > SQUEAK_COOLDOWN) this.squeak(e, events);
+      this.touch(d.entity, cause);
+    }
+  }
+
+  private push(d: DynamicRef, dv: Vec3): void {
+    d.body.setLinvel(add(toVec(d.body.linvel()), dv), true);
+    d.prev = add(d.prev, dv);
+  }
+
+  private turn(car: DynamicRef, rot: number): void {
+    const q = car.body.rotation();
+    const step = carTurn(rotateByQuat(vec(1, 0, 0), q), rot);
+    car.body.setRotation(mulQuat(yawQuat(step), q), true);
+    car.body.setLinvel(rotateYaw(toVec(car.body.linvel()), step), true);
+    car.prev = rotateYaw(car.prev, step);
+  }
+
+  private isRunning(e: SimEntity, behavior: Behavior, seconds: number): boolean {
+    return e.behavior === behavior && e.deviceOn && this.tick - Math.max(0, e.activatedTick) <= seconds * TICK_RATE;
   }
 
   private newEntity(fields: Partial<SimEntity> & Pick<SimEntity, 'role' | 'key' | 'kind' | 'label'>): SimEntity {
@@ -441,10 +587,8 @@ export class RunSim {
 
   private applyDevices(events: SimEvent[]): void {
     for (const e of this.entities) {
-      if (!e.deviceOn) continue;
-      const running = this.tick - Math.max(0, e.activatedTick);
-      if (e.behavior === 'blower' && running <= WIND.seconds * TICK_RATE) this.blow(e, events);
-      else if (e.behavior === 'motor' && running <= MOTOR.seconds * TICK_RATE) this.drive(e);
+      if (this.isRunning(e, 'blower', WIND.seconds)) this.blow(e, events);
+      else if (this.isRunning(e, 'motor', MOTOR.seconds)) this.drive(e);
     }
   }
 
@@ -666,9 +810,14 @@ export class RunSim {
 
   private setProp(prop: TargetProp, reason: JudgeReason, events: SimEvent[]): void {
     if (this.props[prop]) return;
-    this.props[prop] = true;
     const position =
       prop === 'candle' ? this.flamePosition() : prop === 'grandpa' ? PROPS.grandpa.head : boxCenter(PROPS.tvButton.button);
+    if (prop === this.goal.target && this.nudges.length > 0 && this.stages === 0) {
+      if (!this.fouled) events.push({ type: 'foul', position });
+      this.fouled = true;
+      return;
+    }
+    this.props[prop] = true;
     events.push({ type: 'prop', prop, reason, position });
     if (prop === this.goal.target && this.successTick === null) {
       this.successTick = this.tick;
@@ -692,18 +841,33 @@ export class RunSim {
       if (this.tick >= this.successTick + SUCCESS_TAIL) this.finish();
       return;
     }
-    if (this.tick >= MAX_TICKS) {
-      this.finish();
+    if (this.tick >= this.maxTick) {
+      this.failOrWait();
       return;
     }
     this.quietTicks = this.allQuiet() ? this.quietTicks + 1 : 0;
-    if (this.tick - this.lastActivation >= QUIET_AFTER_ACTIVATION && this.quietTicks >= QUIET_HOLD) this.finish();
+    if (this.tick - this.lastActivation >= QUIET_AFTER_ACTIVATION && this.quietTicks >= QUIET_HOLD) this.failOrWait();
+  }
+
+  private failOrWait(): void {
+    if (this.pending.some((n) => n.tick === this.tick)) this.lastChance = 1;
+    else if (this.someoneCanAct()) this.lastChance = LAST_CHANCE_TICKS;
+    else this.finish();
+  }
+
+  private someoneCanAct(): boolean {
+    if (this.layout.placements.length + this.layout.bodies.length === 0) return false;
+    for (let player = 0; player < (this.options.players ?? 0); player++) {
+      if (!this.isFrozen(player) && !this.nudges.some((n) => n.player === player)) return true;
+    }
+    return false;
   }
 
   private finish(): void {
     this.finished = true;
+    this.lastChance = null;
     const success = this.successTick !== null;
-    const stages = this.chain.filter((c) => this.entities[c.entity].trackable).length;
+    const stages = this.stages;
     const partsUsed = this.layout.placements.length;
     const devicesUsed = this.entities.filter((e) => e.role === 'part' && e.behavior !== null && e.active).length;
     const frozenUsed = this.entities.some((e) => e.role === 'body' && e.active);
@@ -731,13 +895,14 @@ export class RunSim {
       stars,
       starCount: stars.filter(Boolean).length,
       breakPoint,
+      nudges: this.nudges.map((n) => ({ ...n })),
       hash: this.hash(),
     };
   }
 }
 
-export function simulate(R: Rapier, goal: GoalDef, layout: Layout): RunOutcome {
-  const sim = new RunSim(R, goal, layout);
+export function simulate(R: Rapier, goal: GoalDef, layout: Layout, options: Pick<RunOptions, 'nudges'> = {}): RunOutcome {
+  const sim = new RunSim(R, goal, layout, options);
   try {
     return sim.runToEnd();
   } finally {
