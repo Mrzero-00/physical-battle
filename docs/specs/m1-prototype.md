@@ -2,6 +2,7 @@
 
 > 시작 화면, 인원, 기기 배정에 관한 기준은 [m2-party.md](m2-party.md)가 대신합니다.
 > 작동 중 입력, 결과 화면 키, 단계로 세는 부품, 부품 수에 관한 기준은 [m2-intervention.md](m2-intervention.md)가 대신합니다.
+> 결과 화면 키에 `클립 저장`을 더하는 것과 `phase`의 `clip`에 관한 기준은 [m2-clip.md](m2-clip.md)가 대신합니다.
 
 - 작성: ax-planner(초안) → 승인: 메인(사용자 위임 "기획 따라 알아서 진행", 2026-12-23)
 - 기준 문서: `docs/concept/human-contraption.md`
