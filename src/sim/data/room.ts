@@ -71,4 +71,4 @@ export const KEEP_OUT: Box3[] = [
 
 export const NOISE_RADIUS = 3.0;
 
-export const SPAWNS: Vec3[] = [vec(-1.5, 0, 1.75), vec(1.5, 0, 1.75)];
+export const SPAWNS: Vec3[] = [vec(-1.5, 0, 1.75), vec(1.5, 0, 1.75), vec(-1.5, 0, 3.25), vec(1.5, 0, 3.25)];

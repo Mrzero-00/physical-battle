@@ -1,6 +1,7 @@
-// 게임 본체 (단계 흐름·빌드·작동·리플레이·세션·진단·테스트 훅)
+// 게임 본체 (참가·단계 흐름·빌드·작동·리플레이·세션·진단·테스트 훅)
 import { Sfx } from '../audio/Sfx';
 import { Loop } from '../core/Loop';
+import { DEVICES, DEVICE_ORDER, type DeviceId } from '../input/devices';
 import { Input } from '../input/Input';
 import type { Mood } from '../render/character';
 import { PLAYER_COLORS } from '../render/palette';
@@ -12,11 +13,12 @@ import { budgetKinds, cloneLayout, validateLayout, type Layout, type Rect } from
 import { add, vec } from '../sim/math';
 import { loadRapier, type Rapier } from '../sim/rapier';
 import { RunSim, SLOW_MO_TICKS, TICK_RATE, type PropState, type RunOutcome, type SimEvent } from '../sim/run';
-import { Screens, type PlayerPanel, type ScreenName } from '../ui/Screens';
+import { Screens, type NameTag, type PlayerPanel, type ScreenName } from '../ui/Screens';
 import { BuildState } from './build';
 import { facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
+import { MAX_PLAYERS, keepLastUsed, quickRoster, rosterDevices, slotConnected, takeOver, updateLobby, type Slot } from './party';
 import { Session } from './session';
-import { SPECTATOR_HOMES, spectatorSpots } from './spectators';
+import { SPECTATOR_HOMES, TITLE_SPOTS, spectatorSpots } from './spectators';
 
 export type Phase = 'title' | 'goal' | 'build' | 'repair' | 'action' | 'result' | 'replay' | 'summary';
 
@@ -25,7 +27,7 @@ const HOLD_TO_RUN = 0.6;
 const MAX_TICKS_PER_FRAME = 16;
 const DT = 1 / TICK_RATE;
 const DUST_STRENGTH = 0.3;
-const TITLE_SPOTS = [vec(-4.5, 0, 3.55), vec(4.6, 0, -3.25)];
+const JOIN_HOP_SECONDS = 1;
 
 const SCREEN_FOR: Record<Phase, ScreenName> = {
   title: 'title',
@@ -38,6 +40,25 @@ const SCREEN_FOR: Record<Phase, ScreenName> = {
   summary: 'summary',
 };
 
+const CAMERA_FOR: Record<Phase, CameraMode> = {
+  title: 'title',
+  goal: 'overview',
+  build: 'overview',
+  repair: 'overview',
+  action: 'action',
+  result: 'result',
+  replay: 'follow',
+  summary: 'overview',
+};
+
+function perPlayer<T>(make: (player: number) => T): T[] {
+  return Array.from({ length: MAX_PLAYERS }, (_, i) => make(i));
+}
+
+function deviceNames(devices: DeviceId[]): string {
+  return devices.map((d) => DEVICES[d].label).join(' + ');
+}
+
 export class Game {
   private readonly stage: Stage;
   private readonly screens: Screens;
@@ -48,18 +69,19 @@ export class Game {
   private simError: string | null = null;
 
   phase: Phase = 'title';
-  private mode: 1 | 2 = 1;
-  private titleSelection: 1 | 2 = 1;
+  private mode = 1;
+  private roster: Slot[] = [];
+  private hopLeft = perPlayer(() => 0);
   private session: Session | null = null;
   private goal: GoalDef = GOALS[0];
   private build: BuildState = new BuildState(GOALS[0], 1);
-  private characters: Character[] = [spawnCharacter(0), spawnCharacter(1)];
+  private characters: Character[] = perPlayer(spawnCharacter);
   private obstacles: Rect[] = obstaclesFor(GOALS[0]);
   private spectators = SPECTATOR_HOMES;
   private buildTimeLeft = 0;
   private buildElapsed = 0;
   private goalCardLeft = GOAL_CARD_SECONDS;
-  private holdTime = [0, 0];
+  private holdTime = perPlayer(() => 0);
   private preRunLayout: Layout | null = null;
   private preRunCharacters: Character[] | null = null;
   private sim: RunSim | null = null;
@@ -77,8 +99,8 @@ export class Game {
   private paused = false;
   private reducedMotion = false;
   private layoutKey = '';
-  private moving = [false, false];
-  private touched = [false, false];
+  private moving = perPlayer(() => false);
+  private touched = perPlayer(() => false);
   private fanOn = false;
   private props: PropState = { candle: false, grandpa: false, tv_button: false };
 
@@ -87,7 +109,7 @@ export class Game {
     const root = canvas.closest('#app');
     if (!(root instanceof HTMLElement)) throw new Error('Missing #app');
     this.screens = new Screens(root);
-    this.screens.onMode = (mode) => this.startSession(mode);
+    this.screens.onQuickStart = (players) => this.quickStart(players);
     this.screens.onContinue = () => this.resultContinue();
     this.screens.onReplay = () => this.startReplay();
     this.screens.onSkip = () => this.skipGoal();
@@ -131,24 +153,37 @@ export class Game {
 
   private readonly onResize = () => this.stage.resize();
   private readonly unlockAudio = () => this.sfx.unlock();
+  private readonly isConnected = (device: DeviceId) => this.input.connected(device);
 
   private enterPhase(phase: Phase): void {
     this.phase = phase;
     this.input.resetHeld();
-    this.holdTime = [0, 0];
-    this.moving = [false, false];
-    this.touched = [false, false];
+    this.holdTime.fill(0);
+    this.moving.fill(false);
+    this.touched.fill(false);
+    this.hopLeft.fill(0);
     this.screens.show(SCREEN_FOR[phase]);
-    const camera: CameraMode = phase === 'action' ? 'action' : phase === 'replay' ? 'follow' : phase === 'result' ? 'result' : 'overview';
-    this.stage.setCameraMode(camera);
+    this.stage.setCameraMode(CAMERA_FOR[phase]);
   }
 
-  private startSession(mode: 1 | 2): void {
+  private setRoster(roster: Slot[]): void {
+    this.roster = roster;
+    this.input.setRoster(roster.map((s) => s.devices));
+    this.screens.setDevices(rosterDevices(roster));
+  }
+
+  private quickStart(players: 1 | 2): void {
     if (this.phase !== 'title' || !this.R) return;
-    this.mode = mode;
-    this.screens.setMode(mode);
-    this.session = new Session(mode);
+    this.setRoster(quickRoster(players));
+    this.beginSession();
     this.goToGoal(0);
+  }
+
+  private beginSession(): Session {
+    this.mode = this.roster.length;
+    this.input.forgetUse();
+    this.session = new Session(this.mode);
+    return this.session;
   }
 
   private goToGoal(index: number): void {
@@ -165,7 +200,7 @@ export class Game {
     this.clearProps();
     this.goal = GOALS[index];
     this.build = new BuildState(this.goal, this.mode);
-    this.characters = [spawnCharacter(0), spawnCharacter(1)];
+    this.characters = perPlayer(spawnCharacter);
     this.obstacles = obstaclesFor(this.goal);
     this.stage.setGoal(this.goal);
     this.stage.setBreakMarker(null);
@@ -297,13 +332,14 @@ export class Game {
     this.disposeSim();
     this.stage.stopRun();
     this.session = null;
+    this.mode = 1;
+    this.setRoster(keepLastUsed(this.roster, this.isConnected, (d) => this.input.usedAt(d)));
     this.goal = GOALS[0];
-    this.build = new BuildState(this.goal, 1);
-    this.characters = [spawnCharacter(0), spawnCharacter(1)];
+    this.build = new BuildState(this.goal, this.mode);
+    this.characters = perPlayer(spawnCharacter);
     this.stage.setGoal(this.goal);
     this.stage.setBreakMarker(null);
     this.outcome = null;
-    this.screens.setMode(2);
     this.enterPhase('title');
   }
 
@@ -322,7 +358,8 @@ export class Game {
     this.input.update();
     this.sfx.frame();
     if (!this.paused) {
-      if (this.phase === 'title') this.updateTitle();
+      if (this.phase !== 'title') this.updateTakeOver();
+      if (this.phase === 'title') this.updateTitle(dt);
       else if (this.phase === 'goal') this.updateGoal(dt);
       else if (this.phase === 'build' || this.phase === 'repair') this.updateBuild(dt);
       else if (this.phase === 'action' || this.phase === 'replay') this.updateRun(dt);
@@ -338,20 +375,42 @@ export class Game {
     return false;
   }
 
-  private updateTitle(): void {
-    this.screens.title(this.titleSelection);
-    if (!this.R) return;
-    if (this.input.pressed('Digit1') || this.input.pressed('Numpad1')) return this.startSession(1);
-    if (this.input.pressed('Digit2') || this.input.pressed('Numpad2')) return this.startSession(2);
-    const stick = this.input.padStickPressed[0];
-    if (stick !== 0) this.titleSelection = stick > 0 ? 2 : 1;
-    if (this.input.intent(0).action || this.anyRunPressed()) this.startSession(this.titleSelection);
+  private updateTitle(dt: number): void {
+    if (this.R && (this.input.pressed('Digit1') || this.input.pressed('Numpad1'))) return this.quickStart(1);
+    if (this.R && (this.input.pressed('Digit2') || this.input.pressed('Numpad2'))) return this.quickStart(2);
+    const press = (d: DeviceId) => {
+      const { cycle, action, runPressed } = this.input.device(d);
+      return { leave: cycle, join: action, start: runPressed };
+    };
+    const lobby = updateLobby(this.roster, press, this.isConnected, this.R !== null);
+    const gone = this.roster.length + lobby.joined.length - lobby.roster.length;
+    this.hopLeft = this.hopLeft.map((left) => (gone > 0 ? 0 : Math.max(0, left - dt)));
+    for (const player of lobby.joined) this.hopLeft[player] = JOIN_HOP_SECONDS;
+    if (gone > 0 || lobby.joined.length > 0) this.setRoster(lobby.roster);
+    if (lobby.joined.length > 0) this.sfx.place('place');
+    if (lobby.left > 0) this.sfx.place('pick');
+    if (lobby.rejected) this.sfx.place('reject');
+    this.screens.title(perPlayer((i) => (this.roster[i] ? deviceNames(this.roster[i].devices) : null)));
+    if (!lobby.start) return;
+    this.beginSession();
+    this.goToGoal(0);
+  }
+
+  private updateTakeOver(): void {
+    for (const device of DEVICE_ORDER) {
+      if (!this.input.device(device).action) continue;
+      const player = takeOver(this.roster, device, this.isConnected);
+      if (player < 0) continue;
+      this.setRoster(this.roster.map((slot, i) => (i === player ? { devices: [device] } : slot)));
+      this.input.releaseUntilUp(device);
+    }
   }
 
   private updateGoal(dt: number): void {
     this.goalCardLeft -= dt;
     this.screens.goal(this.goal, this.session?.goalIndex ?? 0, GOALS.length, Math.max(0, this.goalCardLeft), (k) => this.build.budget(k));
     if (this.goalCardLeft <= 0 || this.anyRunPressed()) this.startBuild(false);
+    else if (this.session?.goalIndex === 0 && this.roster.some((_, i) => this.input.intent(i).cycle)) this.resetToTitle();
   }
 
   private updateBuild(dt: number): void {
@@ -398,14 +457,20 @@ export class Game {
   }
 
   private playerPanels(): PlayerPanel[] {
-    return this.build.players.slice(0, this.mode).map((p) => ({
-      kind: p.kind,
-      left: p.kind ? this.build.budget(p.kind) : 0,
-      rot: p.rot,
-      pose: p.pose,
-      reason: p.ghost?.reason ?? null,
-      state: p.ghost?.state ?? null,
-    }));
+    return this.build.players.slice(0, this.mode).map((p, i) => {
+      const { devices } = this.roster[i];
+      const on = devices.filter(this.isConnected);
+      return {
+        device: deviceNames(on.length > 0 ? on : devices),
+        lost: on.length === 0,
+        kind: p.kind,
+        left: p.kind ? this.build.budget(p.kind) : 0,
+        rot: p.rot,
+        pose: p.pose,
+        reason: p.ghost?.reason ?? null,
+        state: p.ghost?.state ?? null,
+      };
+    });
   }
 
   private updateRun(dt: number): void {
@@ -478,11 +543,11 @@ export class Game {
       this.layoutKey = key;
       this.stage.setLayout(this.build.layout);
     }
-    for (let i = 0; i < 2; i++) {
+    PLAYER_COLORS.forEach((color, i) => {
       const p = this.build.players[i];
       const show = building && i < this.mode && p && !p.pose;
-      this.stage.setGhost(i, show && p.ghost ? p.ghost : null, PLAYER_COLORS[i]);
-    }
+      this.stage.setGhost(i, show && p.ghost ? p.ghost : null, color);
+    });
     const running = this.phase === 'action' || this.phase === 'replay' || this.phase === 'result';
     const title = this.phase === 'title';
     const views: CharacterView[] = this.characters.map((c, i) => {
@@ -500,13 +565,24 @@ export class Game {
     this.stage.setCharacters(views);
     this.stage.setGlow((this.phase === 'goal' || building) && !this.reducedMotion);
     this.stage.update(dt);
+    this.screens.setNameTags(perPlayer((i) => this.nameTag(i)));
     const awake = (this.phase === 'action' || this.phase === 'replay' || this.phase === 'result') && this.props.grandpa;
     this.screens.setGrandpa(this.phase === 'title' ? null : this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake);
     const bp = this.phase === 'result' && this.outcome && !this.outcome.success ? this.outcome.breakPoint : null;
     this.screens.setBreak(bp ? this.stage.project(add(bp.position, vec(0, 1.25, 0))) : null);
   }
 
+  private nameTag(player: number): NameTag | null {
+    const slot = this.roster[player];
+    if (!slot) return null;
+    const lost = !slotConnected(slot, this.isConnected);
+    if (this.phase !== 'title' && this.mode < 2 && !lost) return null;
+    const point = this.stage.tagPoint(player);
+    return point && { ...point, lost };
+  }
+
   private moodOf(player: number): Mood {
+    if (this.phase === 'title') return this.hopLeft[player] > 0 ? 'cheer' : 'idle';
     if (this.phase === 'action' || this.phase === 'replay') return 'watch';
     if (this.phase === 'result') return this.outcome?.success ? 'cheer' : 'slump';
     return this.moving[player] ? 'walk' : 'idle';
@@ -552,7 +628,8 @@ export class Game {
       buildTimeLeft: this.buildTimeLeft,
       timeScale: this.timeScale,
       slowMoShown: this.slowMoShown,
-      camera: { mode: this.stage.cameraMode, roomBounds: this.stage.roomBounds() },
+      party: this.roster.map((slot, player) => ({ player, devices: [...slot.devices], connected: slotConnected(slot, this.isConnected) })),
+      camera: { mode: this.stage.cameraMode, roomBounds: this.stage.roomBounds(), floor: this.stage.floorEdge() },
       players: this.build.players.slice(0, this.mode).map((p, i) => ({
         position: { x: this.characters[i].x, z: this.characters[i].z },
         frozen: p.pose,
@@ -597,27 +674,21 @@ export class Game {
     };
   }
 
+  private ensureSession(): Session {
+    if (this.session) return this.session;
+    if (!this.R) throw new Error('sim not ready');
+    this.setRoster(quickRoster(1));
+    return this.beginSession();
+  }
+
   private installTestHooks(): void {
     window.__THREE_GAME_TEST_HOOKS__ = {
       seed: () => undefined,
       setState: (name: string) => {
         if (name === 'title') this.resetToTitle();
-        else if (name === 'goal') {
-          if (!this.session) {
-            if (!this.R) throw new Error('sim not ready');
-            this.mode = 1;
-            this.screens.setMode(1);
-            this.session = new Session(1);
-          }
-          this.goToGoal(this.session.goalIndex);
-        } else if (name === 'build') {
-          if (!this.session) {
-            if (!this.R) throw new Error('sim not ready');
-            this.mode = 1;
-            this.screens.setMode(1);
-            this.session = new Session(1);
-            this.goToGoal(0);
-          }
+        else if (name === 'goal') this.goToGoal(this.ensureSession().goalIndex);
+        else if (name === 'build') {
+          if (!this.session) this.goToGoal(this.ensureSession().goalIndex);
           this.startBuild(false);
         } else if (name === 'summary') {
           if (!this.session) this.session = new Session(this.mode);

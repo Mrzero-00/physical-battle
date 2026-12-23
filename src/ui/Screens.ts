@@ -1,7 +1,9 @@
-// 한국어 DOM 화면 (시작·목표 카드·빌드 HUD·작동 HUD·결과·세션 요약·라벨)
+// 한국어 DOM 화면 (시작·참가 자리·목표 카드·빌드 HUD·작동 HUD·결과·세션 요약·이름표와 라벨)
+import { DEVICES, DEVICE_ORDER, keyNames, type DeviceId, type KeyAction } from '../input/devices';
 import type { GoalDef } from '../sim/data/goals';
 import { PARTS, POSES, type PartKind, type PoseKind } from '../sim/data/parts';
 import type { ChainStep, JudgeReason } from '../sim/run';
+import { MAX_PLAYERS } from '../game/party';
 import type { GoalRecord } from '../game/session';
 
 export type ScreenName = 'title' | 'goal' | 'build' | 'action' | 'result' | 'summary' | 'none';
@@ -17,12 +19,20 @@ export const REASON_TEXT: Record<JudgeReason, string> = {
 };
 
 export interface PlayerPanel {
+  device: string;
+  lost: boolean;
   kind: PartKind | null;
   left: number;
   rot: number;
   pose: PoseKind | null;
   reason: string | null;
   state: 'place' | 'pick' | 'reject' | null;
+}
+
+export interface NameTag {
+  x: number;
+  y: number;
+  lost: boolean;
 }
 
 export interface ResultView {
@@ -49,6 +59,20 @@ function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+const ACTION_LABELS: [KeyAction, string][] = [
+  ['move', '이동'],
+  ['place', '놓기 / 집기'],
+  ['rotate', '회전'],
+  ['cycle', '부품 바꾸기'],
+  ['freeze', '몸 굳히기'],
+  ['run', '작동 (길게)'],
+];
+const CONTROL_COLUMNS: [DeviceId, string][] = [
+  ['kb-left', DEVICES['kb-left'].label],
+  ['kb-right', DEVICES['kb-right'].label],
+  ['pad0', '패드'],
+];
+
 function starConditions(goal: GoalDef): string[] {
   return ['목표 달성', `연쇄 ${goal.stepTarget}단계 이상`, goal.bonus.label];
 }
@@ -67,14 +91,16 @@ export class Screens {
   private readonly labels: HTMLElement;
   private readonly grandpaLabel: HTMLElement;
   private readonly breakLabel: HTMLElement;
+  private readonly nameTags: HTMLElement[] = [];
   private readonly loading: HTMLElement;
   private cache = new Map<string, string>();
-  onMode: (mode: 1 | 2) => void = () => {};
+  private devices: DeviceId[] = [];
+  onQuickStart: (players: 1 | 2) => void = () => {};
   onContinue: () => void = () => {};
   onReplay: () => void = () => {};
   onSkip: () => void = () => {};
 
-  constructor(private readonly root: HTMLElement) {
+  constructor(root: HTMLElement) {
     this.sections = {
       title: el(root, '#screen-title'),
       goal: el(root, '#screen-goal'),
@@ -90,7 +116,13 @@ export class Screens {
     this.breakLabel = document.createElement('div');
     this.breakLabel.className = 'float-label break';
     this.breakLabel.textContent = '여기서 끊겼어요';
-    this.labels.append(this.grandpaLabel, this.breakLabel);
+    for (let i = 1; i <= MAX_PLAYERS; i++) {
+      const tag = document.createElement('div');
+      tag.className = `name-tag p${i}`;
+      tag.hidden = true;
+      this.nameTags.push(tag);
+    }
+    this.labels.append(this.grandpaLabel, this.breakLabel, ...this.nameTags);
     this.buildSkeletons();
   }
 
@@ -99,25 +131,19 @@ export class Screens {
       <div class="title-card">
         <p class="eyebrow">몸까지 부품으로 쓰는 연쇄 장치 파티</p>
         <h1>인간 장치</h1>
-        <div class="mode-buttons">
-          <button type="button" data-mode="1"><strong>1</strong> 혼자 하기</button>
-          <button type="button" data-mode="2"><strong>2</strong> 둘이 하기</button>
+        <ol class="slots" data-ref="t-slots"></ol>
+        <p class="title-hint" data-ref="t-hint"></p>
+        <div class="quick-buttons">
+          <button type="button" data-players="1"><strong>1</strong> 혼자 하기</button>
+          <button type="button" data-players="2"><strong>2</strong> 둘이 하기</button>
         </div>
-        <p class="title-hint" data-ref="title-hint">1 또는 2 키를 누르세요 · 패드: 스틱 좌우 + A</p>
         <table class="controls">
-          <thead><tr><th></th><th>P1 키보드</th><th>P2 키보드</th><th>패드</th></tr></thead>
-          <tbody>
-            <tr><td>이동</td><td>W A S D</td><td>방향키</td><td>왼스틱</td></tr>
-            <tr><td>놓기 / 집기</td><td>F</td><td>/</td><td>A</td></tr>
-            <tr><td>회전</td><td>Q / E</td><td>, / .</td><td>LB / RB</td></tr>
-            <tr><td>부품 바꾸기</td><td>R</td><td>;</td><td>X</td></tr>
-            <tr><td>몸 굳히기</td><td>C</td><td>'</td><td>Y</td></tr>
-            <tr><td>작동 (길게)</td><td>Space</td><td>Enter</td><td>Start</td></tr>
-          </tbody>
+          <thead><tr><th></th>${CONTROL_COLUMNS.map(([, label]) => `<th>${esc(label)}</th>`).join('')}</tr></thead>
+          <tbody>${ACTION_LABELS.map(([action, label]) => `<tr><td>${esc(label)}</td>${CONTROL_COLUMNS.map(([d]) => `<td>${esc(DEVICES[d].names[action])}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>
       </div>`;
-    this.sections.title.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) =>
-      b.addEventListener('click', () => this.onMode(Number(b.dataset.mode) === 2 ? 2 : 1)),
+    this.sections.title.querySelectorAll<HTMLButtonElement>('[data-players]').forEach((b) =>
+      b.addEventListener('click', () => this.onQuickStart(Number(b.dataset.players) === 2 ? 2 : 1)),
     );
     this.sections.goal.innerHTML = `
       <div class="goal-card">
@@ -132,7 +158,7 @@ export class Screens {
     this.sections.build.innerHTML = `
       <div class="goal-chip"><strong data-ref="b-title"></strong><ol class="stars mini" data-ref="b-stars"></ol></div>
       <div class="timer-box"><span data-ref="b-label"></span><strong data-ref="b-time"></strong>
-        <div class="gauge"><i data-ref="b-gauge"></i></div><small>Space<span class="p2-key"> · Enter</span> · Start 길게: 작동!</small></div>
+        <div class="gauge"><i data-ref="b-gauge"></i></div><small data-ref="b-keys"></small></div>
       <div class="players" data-ref="b-players"></div>
       <div class="tray" data-ref="b-tray"></div>`;
     this.sections.action.innerHTML = `
@@ -150,8 +176,8 @@ export class Screens {
         <p class="break-line" data-ref="r-break"></p>
         <div class="buttons">
           <button type="button" data-act="continue"></button>
-          <button type="button" data-act="replay">리플레이 <kbd>F</kbd><kbd class="p2-key">/</kbd><kbd>A</kbd></button>
-          <button type="button" data-act="skip">건너뛰기 <kbd>R</kbd><kbd class="p2-key">;</kbd><kbd>X</kbd></button>
+          <button type="button" data-act="replay"></button>
+          <button type="button" data-act="skip"></button>
         </div>
       </div>`;
     this.sections.result.querySelector('[data-act="continue"]')?.addEventListener('click', () => this.onContinue());
@@ -163,7 +189,7 @@ export class Screens {
         <p class="total" data-ref="s-total"></p>
         <table class="summary-table"><thead><tr><th>목표</th><th>별</th><th>단계</th><th>작동</th><th>수리</th><th>첫 배치</th><th>몸 굳히기</th></tr></thead><tbody data-ref="s-rows"></tbody></table>
         <p class="hint">플레이테스트 메모: "한 판 더"가 나왔나요? 작동 순간 반응은 어땠나요?</p>
-        <button type="button" data-act="restart">처음으로 <kbd>Space</kbd><kbd class="p2-key">Enter</kbd></button>
+        <button type="button" data-act="restart"></button>
       </div>`;
     this.sections.summary.querySelector('[data-act="restart"]')?.addEventListener('click', () => this.onContinue());
   }
@@ -188,8 +214,16 @@ export class Screens {
     for (const [key, section] of Object.entries(this.sections)) section.hidden = key !== name;
   }
 
-  setMode(mode: 1 | 2): void {
-    this.root.dataset.mode = String(mode);
+  setDevices(devices: DeviceId[]): void {
+    this.devices = devices;
+  }
+
+  private keys(action: KeyAction): string {
+    return esc(keyNames(this.devices, action).join(' · '));
+  }
+
+  private keyCaps(action: KeyAction): string {
+    return keyNames(this.devices, action).map((k) => `<kbd>${esc(k)}</kbd>`).join('');
   }
 
   setLoading(text: string | null): void {
@@ -197,8 +231,15 @@ export class Screens {
     if (text !== null) this.loading.textContent = text;
   }
 
-  title(selected: 1 | 2): void {
-    this.sections.title.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.classList.toggle('selected', Number(b.dataset.mode) === selected));
+  title(slots: (string | null)[]): void {
+    this.setHtml(
+      this.ref('title', 't-slots'),
+      't-slots',
+      slots.map((device, i) => `<li class="slot p${i + 1}${device ? ' joined' : ''}">${device ? `<b>P${i + 1}</b> ${esc(device)}` : '빈자리'}</li>`).join(''),
+    );
+    const every = (action: KeyAction) => esc(keyNames(DEVICE_ORDER, action).join(' · '));
+    const first = slots.every((s) => s !== null) ? '<b>자리가 다 찼어요</b>' : `<span><b>참가</b> ${every('place')}</span>`;
+    this.setHtml(this.ref('title', 't-hint'), 't-hint', `${first}<span><b>나가기</b> ${every('cycle')}</span><span><b>시작</b> ${every('run')}</span>`);
   }
 
   goal(goal: GoalDef, index: number, total: number, secondsLeft: number, left: (kind: PartKind) => number): void {
@@ -212,7 +253,7 @@ export class Screens {
       starConditions(goal).map((t, i) => `<li><span class="star-icons">${'★'.repeat(i + 1)}</span>${esc(t)}</li>`).join(''),
     );
     this.setHtml(this.ref('goal', 'goal-budget'), 'g-budget', budgetChips(goal, left));
-    this.setHtml(this.ref('goal', 'goal-footer'), 'g-footer', `Space<span class="p2-key"> · Enter</span> · Start: 바로 시작 (${Math.ceil(secondsLeft)}초 뒤 자동)`);
+    this.setHtml(this.ref('goal', 'goal-footer'), 'g-footer', `<span>${this.keys('run')}: 바로 시작 (${Math.ceil(secondsLeft)}초 뒤 자동)</span>${index === 0 ? `<span>${this.keys('cycle')}: 참가 화면으로</span>` : ''}`);
   }
 
   build(goal: GoalDef, label: string, secondsLeft: number, gauge: number, left: (kind: PartKind) => number, players: PlayerPanel[]): void {
@@ -220,22 +261,23 @@ export class Screens {
     this.setHtml(this.ref('build', 'b-stars'), 'b-stars', starConditions(goal).map((t, i) => `<li><span class="star-icons">${'★'.repeat(i + 1)}</span>${esc(t)}</li>`).join(''));
     this.setText(this.ref('build', 'b-label'), 'b-label', label);
     this.setText(this.ref('build', 'b-time'), 'b-time', `${Math.max(0, Math.ceil(secondsLeft))}`);
+    this.setText(this.ref('build', 'b-keys'), 'b-keys', `${keyNames(this.devices, 'run').join(' · ')} 길게: 작동!`);
     this.ref('build', 'b-gauge').style.width = `${Math.round(Math.min(1, gauge) * 100)}%`;
     this.setHtml(this.ref('build', 'b-tray'), 'b-tray', budgetChips(goal, left));
-    const html = players
-      .map((p, i) => {
-        const part = p.kind ? `${PARTS[p.kind].icon} ${esc(PARTS[p.kind].label)} <em>×${p.left}</em>` : '남은 부품 없음';
-        const state = p.pose
-          ? `<span class="frozen">${POSES[p.pose].icon} ${esc(POSES[p.pose].label)}으로 굳음</span>`
-          : p.state === 'reject'
-            ? `<span class="bad">${esc(p.reason ?? '놓을 수 없음')}</span>`
-            : p.state === 'pick'
-              ? '<span class="pick">집기 가능</span>'
-              : '<span class="ok">놓기 가능</span>';
-        return `<div class="player-card p${i + 1}"><b>P${i + 1}</b><div class="part">${part}</div><div class="meta">회전 ${p.rot * 15}° · ${state}</div></div>`;
-      })
-      .join('');
-    this.setHtml(this.ref('build', 'b-players'), 'b-players', html);
+    const cards = players.map((p, i) => {
+      const part = p.kind ? `${PARTS[p.kind].icon} ${esc(PARTS[p.kind].label)} <em>×${p.left}</em>` : '남은 부품 없음';
+      const state = p.pose
+        ? `<span class="frozen">${POSES[p.pose].icon} ${esc(POSES[p.pose].label)}으로 굳음</span>`
+        : p.state === 'reject'
+          ? `<span class="bad">${esc(p.reason ?? '놓을 수 없음')}</span>`
+          : p.state === 'pick'
+            ? '<span class="pick">집기 가능</span>'
+            : '<span class="ok">놓기 가능</span>';
+      const meta = p.lost ? '<span class="bad">연결 끊김 · 다시 연결하고 A</span>' : `회전 ${p.rot * 15}° · ${state}`;
+      return `<div class="player-card p${i + 1}"><b>P${i + 1} · ${esc(p.device)}</b><div class="part">${part}</div><div class="meta">${meta}</div></div>`;
+    });
+    const side = (odd: number) => `<div class="side">${cards.filter((_, i) => i % 2 === odd).join('')}</div>`;
+    this.setHtml(this.ref('build', 'b-players'), 'b-players', side(0) + side(1));
   }
 
   action(stages: number, chain: ChainStep[], bannerVisible: boolean): void {
@@ -263,12 +305,16 @@ export class Screens {
     );
     this.setText(this.ref('result', 'r-break'), 'r-break', view.success || !view.breakLabel ? '' : `끊긴 지점: ${view.breakLabel}`);
     const cont = el<HTMLButtonElement>(this.sections.result, '[data-act="continue"]');
-    this.setHtml(cont, 'r-cont', `${view.success ? (view.last ? '요약 보기' : '다음 목표') : '수리하기'} <kbd>Space</kbd><kbd class="p2-key">Enter</kbd>`);
-    el<HTMLButtonElement>(this.sections.result, '[data-act="skip"]').hidden = view.success;
+    this.setHtml(cont, 'r-cont', `${view.success ? (view.last ? '요약 보기' : '다음 목표') : '수리하기'} ${this.keyCaps('run')}`);
+    this.setHtml(el(this.sections.result, '[data-act="replay"]'), 'r-replay', `리플레이 ${this.keyCaps('place')}`);
+    const skip = el<HTMLButtonElement>(this.sections.result, '[data-act="skip"]');
+    this.setHtml(skip, 'r-skip', `건너뛰기 ${this.keyCaps('cycle')}`);
+    skip.hidden = view.success;
   }
 
   summary(records: GoalRecord[], total: number): void {
     this.setText(this.ref('summary', 's-total'), 's-total', `총 별 ${total} / ${records.length * 3}`);
+    this.setHtml(el(this.sections.summary, '[data-act="restart"]'), 's-restart', `처음으로 ${this.keyCaps('run')}`);
     this.setHtml(
       this.ref('summary', 's-rows'),
       's-rows',
@@ -289,6 +335,16 @@ export class Screens {
     this.grandpaLabel.classList.toggle('awake', awake);
   }
 
+  setNameTags(tags: (NameTag | null)[]): void {
+    this.nameTags.forEach((node, i) => {
+      const tag = tags[i];
+      node.hidden = !tag;
+      if (!tag) return;
+      this.setText(node, `tag-${i}`, `P${i + 1}${tag.lost ? ' 연결 끊김' : ''}`);
+      node.style.transform = `translate(${tag.x}px, ${tag.y}px) translate(-50%, -100%)`;
+    });
+  }
+
   setBreak(pos: { x: number; y: number } | null): void {
     this.breakLabel.hidden = !pos;
     if (pos) this.breakLabel.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
@@ -305,9 +361,5 @@ export class Screens {
 
   clearPopups(): void {
     this.labels.querySelectorAll('.popup').forEach((p) => p.remove());
-  }
-
-  get rootElement(): HTMLElement {
-    return this.root;
   }
 }

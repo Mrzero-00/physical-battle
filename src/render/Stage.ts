@@ -1,4 +1,4 @@
-// 거실 디오라마 장면 (카메라·조명·방·소품·배치·고스트·캐릭터·연출·작동 동기화)
+// 거실 디오라마 장면 (카메라·조명·방·소품·배치·고스트·캐릭터·이름표 위치·연출·작동 동기화)
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createRenderer } from '../core/Renderer';
@@ -14,7 +14,12 @@ import { bodyGroup, cachedGeometry, fixtureGroup, ghostMaterial, mergePainted, p
 import { LIGHT_COLORS, LIGHT_LEVELS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from './palette';
 import { buildPropNodes, candleDishGeometry, furniturePieces, roomShellGeometry, showProps, type PropNodes } from './room';
 
-export type CameraMode = 'overview' | 'action' | 'follow' | 'result';
+export type CameraMode = 'title' | 'overview' | 'action' | 'follow' | 'result';
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
 
 export interface GhostView {
   kind: PartKind | null;
@@ -45,7 +50,7 @@ export interface ArtCharacter {
   eyesOpen: boolean;
   faceCamera: number;
   faceMove: number;
-  head: { x: number; y: number } | null;
+  head: ScreenPoint | null;
 }
 
 export interface ArtState {
@@ -66,6 +71,9 @@ const HOP_SECONDS = 0.7;
 const FAN_SPIN = 25;
 const RESULT_CARD_SPACE = 490;
 const RESULT_MARGIN = 20;
+const HELMET_DROP = 0.17;
+const HELMET_ABOVE_EYES = 0.16;
+const HEAD_RADIUS = 0.32;
 const ROOM_POINTS: Vec3[] = [
   vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.minZ - 0.15),
   vec(ROOM.maxX, ROOM.wallHeight, ROOM.minZ - 0.15),
@@ -75,6 +83,11 @@ const ROOM_POINTS: Vec3[] = [
   vec(ROOM.minX, -0.2, ROOM.maxZ),
   vec(ROOM.maxX, -0.2, ROOM.maxZ),
 ];
+const FLOOR_EDGE = {
+  left: vec(ROOM.minX - 0.15, -0.2, ROOM.maxZ + 0.05),
+  front: vec(ROOM.maxX + 0.05, -0.2, ROOM.maxZ + 0.05),
+  right: vec(ROOM.maxX + 0.05, -0.2, ROOM.minZ - 0.15),
+};
 const TARGET_SPOTS: Record<TargetProp, Vec3> = {
   candle: PROPS.candle.base,
   grandpa: vec(PROPS.grandpa.center.x, 0.46, PROPS.grandpa.center.z),
@@ -117,14 +130,14 @@ export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.1, 100);
-  cameraMode: CameraMode = 'overview';
+  cameraMode: CameraMode = 'title';
 
   private readonly effects = new Effects();
   private readonly layoutRoot = new THREE.Group();
   private readonly goalRoot = new THREE.Group();
   private readonly runRoot = new THREE.Group();
-  private readonly ghosts: THREE.Group[] = [new THREE.Group(), new THREE.Group()];
-  private readonly ghostKeys = ['', ''];
+  private readonly ghosts = PLAYER_COLORS.map(() => new THREE.Group());
+  private readonly ghostKeys = PLAYER_COLORS.map(() => '');
   private readonly rigs: CharacterRig[];
   private readonly nodes: PropNodes;
   private readonly glowRings: THREE.Mesh[] = [];
@@ -134,8 +147,8 @@ export class Stage {
   private readonly breakMarker: THREE.Group;
   private readonly lastImpact = new Map<number, number>();
   private views: CharacterView[] = [];
-  private poses: (THREE.Object3D | null)[] = [null, null];
-  private layoutPoses: (THREE.Object3D | null)[] = [null, null];
+  private poses: (THREE.Object3D | null)[] = PLAYER_COLORS.map(() => null);
+  private layoutPoses: (THREE.Object3D | null)[] = PLAYER_COLORS.map(() => null);
   private runVisuals: RunVisual[] = [];
   private starterGroup: THREE.Group | null = null;
   private overviewTarget = BASE_TARGET.clone();
@@ -168,7 +181,8 @@ export class Stage {
     this.scene.add(shell, furniture, dish, this.nodes.grandpa.root, this.nodes.candle.root, this.nodes.tv.root);
     this.scene.add(this.layoutRoot, this.goalRoot, this.runRoot, this.breakMarker, this.effects.group, ...this.ghosts, ...this.rigs.map((r) => r.root));
     this.resize();
-    this.target.copy(this.overviewTarget);
+    this.target.copy(this.resultTarget);
+    this.zoom = this.resultZoom;
   }
 
   private buildLights(): void {
@@ -249,7 +263,7 @@ export class Stage {
 
   setLayout(layout: Layout): void {
     this.layoutRoot.clear();
-    this.layoutPoses = [null, null];
+    this.layoutPoses = PLAYER_COLORS.map(() => null);
     for (const p of layout.placements) this.layoutRoot.add(solidGroup(PARTS[p.kind], partStyle(p.kind), gridPosition(p.gx, p.gz, p.yMm), p.rot));
     for (const b of layout.bodies) {
       const group = solidGroup(POSES[b.pose], poseStyle(b.pose, b.player), gridPosition(b.gx, b.gz, b.yMm), b.rot);
@@ -435,15 +449,16 @@ export class Stage {
   }
 
   private updateCamera(dt: number): void {
+    const besideCard = this.cameraMode === 'title' || this.cameraMode === 'result';
     const desired =
       this.cameraMode === 'overview'
         ? this.overviewTarget
-        : this.cameraMode === 'result'
+        : besideCard
           ? this.resultTarget
           : this.cameraMode === 'action'
             ? this.overviewTarget.clone().lerp(this.focus, 0.35)
             : this.focus;
-    const desiredZoom = this.cameraMode === 'overview' ? 1 : this.cameraMode === 'result' ? this.resultZoom : this.cameraMode === 'action' ? 1.2 : 1.9;
+    const desiredZoom = this.cameraMode === 'overview' ? 1 : besideCard ? this.resultZoom : this.cameraMode === 'action' ? 1.2 : 1.9;
     const k = 1 - Math.exp(-dt * 3.5);
     this.target.lerp(desired, k);
     this.zoom += (desiredZoom - this.zoom) * k;
@@ -512,7 +527,27 @@ export class Stage {
     return { minX, maxX, minY, maxY };
   }
 
-  project(point: Vec3): { x: number; y: number } {
+  floorEdge(): { left: ScreenPoint; front: ScreenPoint; right: ScreenPoint } {
+    return { left: this.project(FLOOR_EDGE.left), front: this.project(FLOOR_EDGE.front), right: this.project(FLOOR_EDGE.right) };
+  }
+
+  tagPoint(player: number): ScreenPoint | null {
+    const head = this.helmetCenter(player);
+    if (!head) return null;
+    const { x, y } = this.project(head);
+    const pixels = (this.renderer.domElement.clientHeight / this.viewHeight) * this.zoom;
+    return { x, y: y - HEAD_RADIUS * pixels };
+  }
+
+  private helmetCenter(player: number): Vec3 | null {
+    const rig = this.rigs[player];
+    if (rig.root.visible) return vec(rig.root.position.x, rig.headHeight() - HELMET_DROP, rig.root.position.z);
+    const view = this.views[player];
+    const eye = view?.visible && view.frozen ? this.poses[player]?.getObjectByName('eyeL') : null;
+    return eye?.parent ? eye.parent.localToWorld(new THREE.Vector3(0, eye.position.y + HELMET_ABOVE_EYES, 0)) : null;
+  }
+
+  project(point: Vec3): ScreenPoint {
     const v = new THREE.Vector3(point.x, point.y, point.z).project(this.camera);
     const canvas = this.renderer.domElement;
     return { x: ((v.x + 1) / 2) * canvas.clientWidth, y: ((1 - v.y) / 2) * canvas.clientHeight };

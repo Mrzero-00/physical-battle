@@ -77,11 +77,16 @@ describe('AP-6 팔레트', () => {
     expect(hue(players[0])).toBeLessThanOrEqual(30);
     expect(hue(players[1])).toBeGreaterThanOrEqual(160);
     expect(hue(players[1])).toBeLessThanOrEqual(190);
-    for (const p of players) {
+    expect(hue(players[2])).toBeGreaterThanOrEqual(270);
+    expect(hue(players[2])).toBeLessThanOrEqual(290);
+    expect(hue(players[3])).toBeGreaterThanOrEqual(95);
+    expect(hue(players[3])).toBeLessThanOrEqual(115);
+    players.forEach((p, i) => {
       expect(sat(p)).toBeGreaterThanOrEqual(0.68);
       expect(val(p)).toBeGreaterThanOrEqual(0.85);
-      expect(dist(p, red)).toBeGreaterThanOrEqual(70);
-    }
+      for (const s of [yellow, red]) expect(dist(p, s), `PT-8 P${i + 1}-상태색`).toBeGreaterThanOrEqual(70);
+      players.slice(i + 1).forEach((q, j) => expect(dist(p, q), `PT-8 P${i + 1}-P${i + j + 2}`).toBeGreaterThanOrEqual(150));
+    });
     const cheek = rgb(FACE_COLORS.cheek);
     const h = hue(cheek);
     expect(h >= 330 || h <= 15).toBe(true);

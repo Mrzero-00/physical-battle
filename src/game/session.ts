@@ -1,4 +1,4 @@
-// 세션 기록 (모드·목표 진행·별·플레이테스트 지표)
+// 세션 기록 (인원·목표 진행·별·플레이테스트 지표)
 import { GOALS, type GoalId } from '../sim/data/goals';
 
 export interface GoalRecord {
@@ -18,7 +18,7 @@ export class Session {
   goalIndex = 0;
   readonly records: GoalRecord[];
 
-  constructor(readonly mode: 1 | 2) {
+  constructor(readonly mode: number) {
     this.records = GOALS.map((g) => ({
       goalId: g.id,
       title: g.title,

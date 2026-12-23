@@ -1,4 +1,6 @@
-// 키보드 2분할·게임패드 입력 (플레이어별 의도, 눌림 감지, 단계 전환 시 잔여 키 무시)
+// 기기별 입력 (키보드 둘·패드 넷, 눌림 감지, 단계 전환 때 남은 키 무시, 참가 명단에 맞춘 합치기)
+import { DEVICES, DEVICE_ORDER, type DeviceId, type KeyMap } from './devices';
+
 export interface PlayerIntent {
   moveX: number;
   moveY: number;
@@ -11,31 +13,37 @@ export interface PlayerIntent {
   runPressed: boolean;
 }
 
-interface KeyMap {
-  up: string;
-  down: string;
-  left: string;
-  right: string;
-  action: string;
-  rotLeft: string;
-  rotRight: string;
-  cycle: string;
-  freeze: string;
-  run: string;
+export interface PadLike {
+  index: number;
+  connected: boolean;
+  axes: readonly number[];
+  buttons: readonly { pressed: boolean }[];
 }
 
-export const KEYS: KeyMap[] = [
-  { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', action: 'KeyF', rotLeft: 'KeyQ', rotRight: 'KeyE', cycle: 'KeyR', freeze: 'KeyC', run: 'Space' },
-  { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', action: 'Slash', rotLeft: 'Comma', rotRight: 'Period', cycle: 'Semicolon', freeze: 'Quote', run: 'Enter' },
-];
+export type PadReader = () => readonly (PadLike | null)[];
 
-const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, start: 9, up: 12, down: 13, left: 14, right: 15 };
+interface PadState {
+  connected: boolean;
+  buttons: boolean[];
+  stale: boolean[];
+}
+
+const PAD = { a: 0, x: 2, y: 3, lb: 4, rb: 5, start: 9, up: 12, down: 13, left: 14, right: 15 };
 const DEADZONE = 0.2;
-const EXTRA_KEYS = ['Digit1', 'Digit2', 'Numpad1', 'Numpad2', 'NumpadEnter', 'Escape'];
-const GAME_KEYS = new Set([...KEYS.flatMap((k) => Object.values(k)), ...EXTRA_KEYS]);
+const QUICK_KEYS = ['Digit1', 'Digit2', 'Numpad1', 'Numpad2'];
+const KEY_MAPS = DEVICE_ORDER.map((d) => DEVICES[d].keys).filter((k): k is KeyMap => k !== null);
+const GAME_KEYS = new Set([...KEY_MAPS.flatMap((k) => Object.values(k).flat() as string[]), ...QUICK_KEYS]);
 
 function emptyIntent(): PlayerIntent {
   return { moveX: 0, moveY: 0, action: false, rotLeft: false, rotRight: false, cycle: false, freeze: false, runHeld: false, runPressed: false };
+}
+
+function isActive(i: PlayerIntent): boolean {
+  return i.moveX !== 0 || i.moveY !== 0 || i.action || i.rotLeft || i.rotRight || i.cycle || i.freeze || i.runHeld || i.runPressed;
+}
+
+function browserPads(): readonly (PadLike | null)[] {
+  return typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
 }
 
 export class Input {
@@ -43,15 +51,20 @@ export class Input {
   private readonly stale = new Set<string>();
   private pressedQueue = new Set<string>();
   private pressedFrame = new Set<string>();
-  private padPrev: boolean[][] = [[], []];
-  private padStale: boolean[][] = [[], []];
-  private readonly intents: PlayerIntent[] = [emptyIntent(), emptyIntent()];
-  padCount = 0;
-  padStick: number[] = [0, 0];
-  padStickPressed: number[] = [0, 0];
-  private stickPrev: number[] = [0, 0];
+  private readonly pads = new Map<DeviceId, PadState>();
+  private readonly intents = new Map<DeviceId, PlayerIntent>();
+  private readonly used = new Map<DeviceId, number>();
+  private roster: DeviceId[][] = [];
+  private tick = 0;
 
-  constructor(private readonly target: Window = window) {
+  constructor(
+    private readonly target: Pick<Window, 'addEventListener' | 'removeEventListener'> = window,
+    private readonly readPads: PadReader = browserPads,
+  ) {
+    for (const d of DEVICE_ORDER) {
+      this.intents.set(d, emptyIntent());
+      if (DEVICES[d].pad !== null) this.pads.set(d, { connected: false, buttons: [], stale: [] });
+    }
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.onBlur);
@@ -86,7 +99,33 @@ export class Input {
     for (const code of this.down) this.stale.add(code);
     this.pressedQueue.clear();
     this.pressedFrame.clear();
-    this.padStale = this.padPrev.map((buttons) => buttons.map((b) => b));
+    for (const d of DEVICE_ORDER) this.releaseUntilUp(d);
+  }
+
+  releaseUntilUp(device: DeviceId): void {
+    const pad = this.pads.get(device);
+    if (pad) pad.stale = [...pad.buttons];
+    this.intents.set(device, emptyIntent());
+  }
+
+  setRoster(roster: DeviceId[][]): void {
+    this.roster = roster.map((devices) => [...devices]);
+  }
+
+  connected(device: DeviceId): boolean {
+    return this.pads.get(device)?.connected ?? true;
+  }
+
+  usedAt(device: DeviceId): number {
+    return this.used.get(device) ?? 0;
+  }
+
+  forgetUse(): void {
+    this.used.clear();
+  }
+
+  get padCount(): number {
+    return [...this.pads.values()].filter((p) => p.connected).length;
   }
 
   private held(code: string): boolean {
@@ -98,80 +137,94 @@ export class Input {
   }
 
   update(): void {
+    this.tick += 1;
     this.pressedFrame = this.pressedQueue;
     this.pressedQueue = new Set();
-    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? Array.from(navigator.getGamepads()).filter((p): p is Gamepad => Boolean(p)) : [];
-    this.padCount = pads.length;
-    for (let i = 0; i < 2; i++) {
-      const k = KEYS[i];
-      let mx = (this.held(k.right) ? 1 : 0) - (this.held(k.left) ? 1 : 0);
-      let my = (this.held(k.up) ? 1 : 0) - (this.held(k.down) ? 1 : 0);
-      const intent: PlayerIntent = {
-        moveX: mx,
-        moveY: my,
-        action: this.pressed(k.action),
-        rotLeft: this.pressed(k.rotLeft),
-        rotRight: this.pressed(k.rotRight),
-        cycle: this.pressed(k.cycle),
-        freeze: this.pressed(k.freeze),
-        runHeld: this.held(k.run) || (i === 1 && this.held('NumpadEnter')),
-        runPressed: this.pressed(k.run) || (i === 1 && this.pressed('NumpadEnter')),
-      };
-      const pad = pads[i];
-      if (pad) {
-        const buttons = pad.buttons.map((b) => b.pressed);
-        const prev = this.padPrev[i] ?? [];
-        const staleRow = this.padStale[i] ?? [];
-        const live = (b: number) => Boolean(buttons[b]) && !staleRow[b];
-        const edge = (b: number) => live(b) && !prev[b];
-        for (let b = 0; b < buttons.length; b++) if (!buttons[b]) staleRow[b] = false;
-        this.padStale[i] = staleRow;
-        const ax = pad.axes[0] ?? 0;
-        const ay = pad.axes[1] ?? 0;
-        const sx = Math.abs(ax) > DEADZONE ? ax : 0;
-        const sy = Math.abs(ay) > DEADZONE ? -ay : 0;
-        mx = Math.abs(sx) > Math.abs(mx) ? sx : mx;
-        my = Math.abs(sy) > Math.abs(my) ? sy : my;
-        if (live(PAD.left)) mx = -1;
-        if (live(PAD.right)) mx = 1;
-        if (live(PAD.up)) my = 1;
-        if (live(PAD.down)) my = -1;
-        intent.moveX = mx;
-        intent.moveY = my;
-        intent.action ||= edge(PAD.a);
-        intent.cycle ||= edge(PAD.x);
-        intent.freeze ||= edge(PAD.y);
-        intent.rotLeft ||= edge(PAD.lb);
-        intent.rotRight ||= edge(PAD.rb);
-        intent.runHeld ||= live(PAD.start);
-        intent.runPressed ||= edge(PAD.start);
-        this.padPrev[i] = buttons;
-        const stick = sx > 0.5 ? 1 : sx < -0.5 ? -1 : 0;
-        this.padStickPressed[i] = stick !== 0 && stick !== this.stickPrev[i] ? stick : 0;
-        this.stickPrev[i] = stick;
-        this.padStick[i] = stick;
-      } else {
-        this.padPrev[i] = [];
-        this.padStickPressed[i] = 0;
-      }
-      const len = Math.sqrt(intent.moveX * intent.moveX + intent.moveY * intent.moveY);
-      if (len > 1) {
-        intent.moveX /= len;
-        intent.moveY /= len;
-      }
-      this.intents[i] = intent;
+    const pads = this.readPads();
+    for (const d of DEVICE_ORDER) {
+      const { keys, pad } = DEVICES[d];
+      const intent = keys ? this.keyIntent(keys) : this.padIntent(d, pads.find((p) => p?.index === pad) ?? null);
+      this.intents.set(d, intent);
+      if (isActive(intent)) this.used.set(d, this.tick);
     }
   }
 
-  intent(player: number): PlayerIntent {
-    return this.intents[player] ?? emptyIntent();
+  private keyIntent(k: KeyMap): PlayerIntent {
+    return {
+      moveX: (this.held(k.right) ? 1 : 0) - (this.held(k.left) ? 1 : 0),
+      moveY: (this.held(k.up) ? 1 : 0) - (this.held(k.down) ? 1 : 0),
+      action: this.pressed(k.action),
+      rotLeft: this.pressed(k.rotLeft),
+      rotRight: this.pressed(k.rotRight),
+      cycle: this.pressed(k.cycle),
+      freeze: this.pressed(k.freeze),
+      runHeld: k.run.some((code) => this.held(code)),
+      runPressed: k.run.some((code) => this.pressed(code)),
+    };
   }
 
-  padButtonPressed(player: number, button: 'a' | 'x' | 'b'): boolean {
-    const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? Array.from(navigator.getGamepads()).filter((p): p is Gamepad => Boolean(p)) : [];
-    const pad = pads[player];
-    if (!pad) return false;
-    const index = PAD[button];
-    return Boolean(pad.buttons[index]?.pressed) && !(this.padStale[player]?.[index]);
+  private padIntent(device: DeviceId, pad: PadLike | null): PlayerIntent {
+    const state = this.pads.get(device);
+    if (!state) return emptyIntent();
+    if (!pad?.connected) {
+      state.connected = false;
+      state.buttons = [];
+      state.stale = [];
+      return emptyIntent();
+    }
+    const now = pad.buttons.map((b) => b.pressed);
+    if (!state.connected && this.roster.some((devices) => devices.includes(device))) state.stale = [...now];
+    const before = state.buttons;
+    state.connected = true;
+    state.buttons = now;
+    state.stale = now.map((pressed, b) => pressed && Boolean(state.stale[b]));
+    const live = (b: number) => Boolean(now[b]) && !state.stale[b];
+    const edge = (b: number) => live(b) && !before[b];
+    const ax = pad.axes[0] ?? 0;
+    const ay = pad.axes[1] ?? 0;
+    let moveX = Math.abs(ax) > DEADZONE ? ax : 0;
+    let moveY = Math.abs(ay) > DEADZONE ? -ay : 0;
+    if (live(PAD.left)) moveX = -1;
+    if (live(PAD.right)) moveX = 1;
+    if (live(PAD.up)) moveY = 1;
+    if (live(PAD.down)) moveY = -1;
+    return {
+      moveX,
+      moveY,
+      action: edge(PAD.a),
+      rotLeft: edge(PAD.lb),
+      rotRight: edge(PAD.rb),
+      cycle: edge(PAD.x),
+      freeze: edge(PAD.y),
+      runHeld: live(PAD.start),
+      runPressed: edge(PAD.start),
+    };
+  }
+
+  device(device: DeviceId): PlayerIntent {
+    return this.intents.get(device) ?? emptyIntent();
+  }
+
+  intent(player: number): PlayerIntent {
+    const merged = (this.roster[player] ?? []).map((d) => this.device(d)).reduce(
+      (a, b) => ({
+        moveX: Math.abs(b.moveX) > Math.abs(a.moveX) ? b.moveX : a.moveX,
+        moveY: Math.abs(b.moveY) > Math.abs(a.moveY) ? b.moveY : a.moveY,
+        action: a.action || b.action,
+        rotLeft: a.rotLeft || b.rotLeft,
+        rotRight: a.rotRight || b.rotRight,
+        cycle: a.cycle || b.cycle,
+        freeze: a.freeze || b.freeze,
+        runHeld: a.runHeld || b.runHeld,
+        runPressed: a.runPressed || b.runPressed,
+      }),
+      emptyIntent(),
+    );
+    const len = Math.sqrt(merged.moveX * merged.moveX + merged.moveY * merged.moveY);
+    if (len > 1) {
+      merged.moveX /= len;
+      merged.moveY /= len;
+    }
+    return merged;
   }
 }

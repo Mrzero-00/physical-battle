@@ -13,8 +13,8 @@ function expectClear(goalIndex: number, layout: Layout): void {
   const goal = GOALS[goalIndex];
   const spots = spectatorSpots(goal, layout);
   const rects = spots.map(spectatorRect);
-  expect(spots).toHaveLength(2);
-  expect(rectsOverlap(rects[0], rects[1])).toBe(false);
+  expect(spots).toHaveLength(4);
+  rects.forEach((r, i) => rects.slice(i + 1).forEach((other) => expect(rectsOverlap(r, other), `P${i + 1}`).toBe(false)));
   for (const r of rects) {
     expect(r.minX >= ROOM.minX && r.maxX <= ROOM.maxX && r.minZ >= ROOM.minZ && r.maxZ <= ROOM.maxZ).toBe(true);
     for (const s of collectSolids(goal, layout)) expect(rectsOverlap(r, s.rect), `${goal.id} ${s.source}`).toBe(false);

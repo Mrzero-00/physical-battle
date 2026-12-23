@@ -77,7 +77,7 @@ export const PROP_COLORS = {
   tire: '#2b2540',
 } as const;
 
-export const PLAYER_COLORS: [string, string] = ['#ff743d', '#14deca'];
+export const PLAYER_COLORS: [string, string, string, string] = ['#ff743d', '#14deca', '#c251ff', '#58e629'];
 
 export const FACE_COLORS = {
   white: '#ffffff',
