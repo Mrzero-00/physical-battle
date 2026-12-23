@@ -325,7 +325,7 @@ export const PARTS: Record<PartKind, PartDef> = {
     surface: null,
     bodies: [
       {
-        role: 'fan',
+        role: 'housing',
         motion: 'fixed',
         offset: vec(0.15, 0, 0),
         shapes: [

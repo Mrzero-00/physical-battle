@@ -8,8 +8,20 @@
     },
     {
       "id": "visual",
-      "title": "화면 스모크 테스트 (Playwright, 캔버스가 비지 않았는지)",
+      "title": "화면 스모크 테스트 (Playwright, 시작→빌드·이동·캔버스·콘솔)",
       "command": "npm run verify:visual",
+      "required": true
+    },
+    {
+      "id": "sim",
+      "title": "시뮬레이션 단위 테스트 (vitest: 결정론·해법·연쇄·판정·성능)",
+      "command": "npm run test:sim",
+      "required": true
+    },
+    {
+      "id": "play",
+      "title": "플레이 테스트 (Playwright: 2인 입력·세 목표 완주·실패·리플레이, 스크린샷)",
+      "command": "npm run test:play",
       "required": true
     }
   ],

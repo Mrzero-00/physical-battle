@@ -45,7 +45,7 @@ async function sampleCanvas(page: import('@playwright/test').Page): Promise<Canv
   };
 }
 
-test('renders a nonblank interactive game canvas', async ({ page }, testInfo) => {
+test('AC-3 시작 화면에서 빌드까지 가고 W로 P1이 화면 위쪽으로 움직인다', async ({ page }, testInfo) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on('console', (message) => {
@@ -55,34 +55,29 @@ test('renders a nonblank interactive game canvas', async ({ page }, testInfo) =>
 
   await page.goto('/');
   await expect(page.locator('#game-canvas')).toBeVisible();
-  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10);
+  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10 && window.__THREE_GAME_DIAGNOSTICS__?.simReady === true);
+
+  await page.keyboard.press('Digit1');
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.phase === 'goal');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.phase === 'build');
 
   const sample = await sampleCanvas(page);
   expect(sample, JSON.stringify(sample)).toMatchObject({ ok: true });
 
-  const before = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.player.position.z ?? 0);
-
-  if (testInfo.project.name.includes('mobile')) {
-    const stick = page.locator('#touch-stick');
-    await expect(stick).toBeVisible();
-    const box = await stick.boundingBox();
-    expect(box).not.toBeNull();
-    if (box) {
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.05, { steps: 6 });
-      await page.waitForTimeout(450);
-      await page.mouse.up();
-    }
-  } else {
-    await page.keyboard.down('KeyW');
-    await page.waitForTimeout(450);
-    await page.keyboard.up('KeyW');
-  }
+  const before = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.player.position ?? { x: 0, y: 0, z: 0 });
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(450);
+  await page.keyboard.up('KeyW');
 
   await expect
-    .poll(async () => page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.player.position.z ?? 0))
-    .toBeLessThan(before - 0.3);
+    .poll(async () => {
+      const after = await page.evaluate(() => window.__THREE_GAME_DIAGNOSTICS__?.player.position ?? { x: 0, y: 0, z: 0 });
+      const dx = after.x - before.x;
+      const dz = after.z - before.z;
+      return dz < 0 && dx < 0 ? Math.hypot(dx, dz) : 0;
+    })
+    .toBeGreaterThan(0.3);
 
   const screenshot = await page.screenshot({ fullPage: true });
   await testInfo.attach(`${testInfo.project.name}-game`, {

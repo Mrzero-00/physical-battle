@@ -6,5 +6,6 @@ export default defineConfig({
     include: ['tests/sim/**/*.test.ts'],
     environment: 'node',
     testTimeout: 60000,
+    silent: false,
   },
 });

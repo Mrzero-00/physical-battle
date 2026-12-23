@@ -1,29 +1,52 @@
 // Vite 환경·게임 진단/테스트 훅 전역 타입
 /// <reference types="vite/client" />
 
+interface ThreeGameGhostDiag {
+  gx: number;
+  gz: number;
+  yMm: number;
+  valid: boolean;
+  state: string;
+  reason: string | null;
+}
+
 interface ThreeGameDiagnostics {
   frame: number;
   elapsed: number;
   score: number;
   targetScore: number;
   complete: boolean;
-  player: {
-    position: { x: number; y: number; z: number };
-    speed: number;
-  };
-  renderer: {
-    calls: number;
-    triangles: number;
-    geometries: number;
-    textures: number;
-  };
-  canvas: {
-    clientWidth: number;
-    clientHeight: number;
-    width: number;
-    height: number;
-    dpr: number;
-  };
+  player: { position: { x: number; y: number; z: number }; speed: number };
+  renderer: { calls: number; triangles: number; geometries: number; textures: number };
+  canvas: { clientWidth: number; clientHeight: number; width: number; height: number; dpr: number };
+  phase: string;
+  mode: number;
+  goalIndex: number;
+  goalId: string;
+  simReady: boolean;
+  simError: string | null;
+  buildTimeLeft: number;
+  timeScale: number;
+  slowMoShown: boolean;
+  camera: { mode: string };
+  players: { position: { x: number; z: number }; frozen: string | null; selectedPart: string | null; rot: number; ghost: ThreeGameGhostDiag | null }[];
+  placementCount: number;
+  budgetLeft: Record<string, number>;
+  layout: import('./sim/layout').Layout;
+  run: {
+    tick: number;
+    success: boolean;
+    reason: string | null;
+    stages: number;
+    chain: string[];
+    breakPoint: string | null;
+    hash: string | null;
+    stars: number | null;
+  } | null;
+  replay: { active: boolean; hash: string | null; matches: boolean | null };
+  session: { totalStars: number; goals: Record<string, unknown>[] };
+  audio: { place: number; impact: number; squeak: number; fan: number; success: number; fail: number };
+  gamepads: number;
 }
 
 interface ThreeGameTestHooks {
@@ -32,6 +55,10 @@ interface ThreeGameTestHooks {
   setPausedForScreenshot(paused: boolean): void | Promise<void>;
   setReducedMotion(enabled: boolean): void | Promise<void>;
   hideDebugUi(hidden: boolean): void | Promise<void>;
+  loadLayout(layout: import('./sim/layout').Layout): { ok: boolean; errors: string[] };
+  getLayout(): import('./sim/layout').Layout;
+  setTimeScale(scale: number): void;
+  setBuildTimeLeft(seconds: number): void;
 }
 
 interface Window {

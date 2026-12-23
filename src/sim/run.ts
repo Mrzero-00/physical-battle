@@ -5,7 +5,7 @@ import { LAUNCH, MOTOR, PARTS, POSES, SQUEAK_COOLDOWN, WIND, type Behavior, type
 import { FURNITURE, NOISE_RADIUS, PROPS, ROOM, type Box3 } from './data/room';
 import { fnv1a, quantize } from './hash';
 import { canonicalPlacements, gridPosition, type Layout } from './layout';
-import { add, dot, length, mulQuat, rollQuat, rotateByQuat, rotateYaw, scale, vec, yawQuat, type Vec3 } from './math';
+import { add, dot, length, mulQuat, rollQuat, rotateByQuat, rotateYaw, scale, vec, yawQuat, type Quat, type Vec3 } from './math';
 import type { Rapier } from './rapier';
 
 export const TICK_RATE = 60;
@@ -109,6 +109,12 @@ interface DynamicRef {
   body: RigidBody;
   mass: number;
   prev: Vec3;
+}
+
+export function bodyPose(def: Pick<BodyDef, 'offset' | 'roll'>, origin: Vec3, rot: number): { position: Vec3; rotation: Quat } {
+  let rotation = yawQuat(rot);
+  if (def.roll) rotation = mulQuat(rotation, rollQuat(def.roll));
+  return { position: add(origin, rotateYaw(def.offset, rot)), rotation };
 }
 
 function boxCenter(b: Box3): Vec3 {
@@ -268,9 +274,7 @@ export class RunSim {
   }
 
   private addBody(entity: SimEntity, def: BodyDef, origin: Vec3, rot: number): RigidBody {
-    const pos = add(origin, rotateYaw(def.offset, rot));
-    let q = yawQuat(rot);
-    if (def.roll) q = mulQuat(q, rollQuat(def.roll));
+    const { position: pos, rotation: q } = bodyPose(def, origin, rot);
     const desc = def.motion === 'dynamic' ? this.R.RigidBodyDesc.dynamic() : this.R.RigidBodyDesc.fixed();
     desc.setTranslation(pos.x, pos.y, pos.z).setRotation(q);
     if (def.motion === 'dynamic') desc.setLinearDamping(0.03).setAngularDamping(0.12);

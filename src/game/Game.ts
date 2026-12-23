@@ -1,76 +1,112 @@
-// 게임 상태·시스템 조립과 테스트 훅
-import * as THREE from 'three';
-import { InputController } from '../core/InputController';
+// 게임 본체 (단계 흐름·빌드·작동·리플레이·세션·진단·테스트 훅)
+import { Sfx } from '../audio/Sfx';
 import { Loop } from '../core/Loop';
-import { createRenderer, resizeRenderer } from '../core/Renderer';
-import { Pickup } from '../entities/Pickup';
-import { Player, type ArenaBounds } from '../entities/Player';
-import { AudioSystem } from '../systems/AudioSystem';
-import { CameraRig } from '../systems/CameraRig';
-import { CollisionSystem } from '../systems/CollisionSystem';
-import { DebugTools, type DebugTuning } from '../systems/DebugTools';
-import { Hud } from '../systems/Hud';
-import { createSeededRandom } from '../utils/random';
+import { Input } from '../input/Input';
+import { Stage, type CameraMode, type CharacterView } from '../render/Stage';
+import { GOALS, type GoalDef } from '../sim/data/goals';
+import type { PartKind } from '../sim/data/parts';
+import { PROPS } from '../sim/data/room';
+import { budgetKinds, cloneLayout, validateLayout, type Layout, type Rect } from '../sim/layout';
+import { add, vec } from '../sim/math';
+import { loadRapier, type Rapier } from '../sim/rapier';
+import { RunSim, SLOW_MO_TICKS, TICK_RATE, type PropState, type RunOutcome, type SimEvent } from '../sim/run';
+import { Screens, type PlayerPanel, type ScreenName } from '../ui/Screens';
+import { BuildState } from './build';
+import { facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
+import { Session } from './session';
 
-const ARENA: ArenaBounds = {
-  halfWidth: 11,
-  halfDepth: 7,
+export type Phase = 'title' | 'goal' | 'build' | 'repair' | 'action' | 'result' | 'replay' | 'summary';
+
+const GOAL_CARD_SECONDS = 5;
+const HOLD_TO_RUN = 0.6;
+const MAX_TICKS_PER_FRAME = 16;
+const DT = 1 / TICK_RATE;
+const PLAYER_COLORS = ['#ff7a5c', '#3cc6b4'];
+const SPECTATORS = [vec(-4.4, 0, 4.55), vec(-3.5, 0, 4.55)];
+
+const SCREEN_FOR: Record<Phase, ScreenName> = {
+  title: 'title',
+  goal: 'goal',
+  build: 'build',
+  repair: 'build',
+  action: 'action',
+  result: 'result',
+  replay: 'action',
+  summary: 'summary',
 };
 
 export class Game {
-  private readonly renderer: THREE.WebGLRenderer;
-  private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(48, 1, 0.1, 80);
-  private readonly input: InputController;
-  private readonly player = new Player();
-  private readonly pickups: Pickup[] = [];
-  private readonly collision = new CollisionSystem();
-  private readonly audio = new AudioSystem();
-  private readonly hud = new Hud();
-  private readonly cameraRig = new CameraRig(this.camera);
-  private readonly loop = new Loop(
-    (delta, elapsed) => this.update(delta, elapsed),
-    () => this.render(),
-  );
+  private readonly stage: Stage;
+  private readonly screens: Screens;
+  private readonly input = new Input();
+  private readonly sfx = new Sfx();
+  private readonly loop: Loop;
+  private R: Rapier | null = null;
+  private simError: string | null = null;
 
-  private readonly tuning: DebugTuning = {
-    speed: 5.8,
-    dashMultiplier: 1.75,
-    acceleration: 13,
-    cameraLag: 0.16,
-    exposure: 1.05,
-    maxDpr: 2,
-  };
-
-  private readonly debugTools: DebugTools;
+  phase: Phase = 'title';
+  private mode: 1 | 2 = 1;
+  private titleSelection: 1 | 2 = 1;
+  private session: Session | null = null;
+  private goal: GoalDef = GOALS[0];
+  private build: BuildState = new BuildState(GOALS[0], 1);
+  private characters: Character[] = [spawnCharacter(0), spawnCharacter(1)];
+  private obstacles: Rect[] = obstaclesFor(GOALS[0]);
+  private buildTimeLeft = 0;
+  private buildElapsed = 0;
+  private goalCardLeft = GOAL_CARD_SECONDS;
+  private holdTime = [0, 0];
+  private preRunLayout: Layout | null = null;
+  private preRunCharacters: Character[] | null = null;
+  private sim: RunSim | null = null;
+  private acc = 0;
+  private timeScale = 1;
+  private slowUntil: number | null = null;
+  private slowMoShown = false;
+  private outcome: RunOutcome | null = null;
+  private resultStars = 0;
+  private resultPenalty = false;
+  private replayState = { active: false, hash: null as string | null, matches: null as boolean | null };
+  private bannerTime = 0;
   private frame = 0;
-  private score = 0;
   private elapsed = 0;
-  private complete = false;
-  private rng = createSeededRandom(1);
-  private pausedForScreenshot = false;
+  private paused = false;
   private reducedMotion = false;
+  private layoutKey = '';
+  private moving = [false, false];
+  private fanOn = false;
+  private props: PropState = { candle: false, grandpa: false, tv_button: false };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = createRenderer(canvas);
-    this.renderer.toneMappingExposure = this.tuning.exposure;
-
-    const stick = this.getElement('#touch-stick');
-    const knob = this.getElement('#touch-knob');
-    const dashButton = this.getElement('#dash-button');
-    this.input = new InputController(stick, knob, dashButton);
-
-    this.debugTools = new DebugTools(this.tuning, () => {
-      this.renderer.toneMappingExposure = this.tuning.exposure;
-      resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
-    });
-
-    this.createScene();
-    this.hud.setTarget(this.pickups.length);
-    this.cameraRig.snapTo(this.player.group.position);
-    resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
+    this.stage = new Stage(canvas);
+    const root = canvas.closest('#app');
+    if (!(root instanceof HTMLElement)) throw new Error('Missing #app');
+    this.screens = new Screens(root);
+    this.screens.onMode = (mode) => this.startSession(mode);
+    this.screens.onContinue = () => this.resultContinue();
+    this.screens.onReplay = () => this.startReplay();
+    this.screens.onSkip = () => this.skipGoal();
+    this.loop = new Loop(
+      (dt) => this.update(dt),
+      () => this.render(),
+    );
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('keydown', this.unlockAudio);
+    window.addEventListener('pointerdown', this.unlockAudio);
+    this.stage.setGoal(this.goal);
+    this.screens.setLoading('물리 엔진 불러오는 중…');
+    loadRapier()
+      .then((R) => {
+        this.R = R;
+        this.screens.setLoading(null);
+      })
+      .catch((error: unknown) => {
+        this.simError = error instanceof Error ? error.message : String(error);
+        console.error('Rapier 초기화 실패', error);
+        this.screens.setLoading(`물리 엔진을 불러오지 못했어요: ${this.simError}`);
+      });
+    this.enterPhase('title');
     this.installTestHooks();
-    this.publishDiagnostics();
   }
 
   start(): void {
@@ -80,246 +116,396 @@ export class Game {
   dispose(): void {
     this.loop.stop();
     this.input.dispose();
-    this.audio.dispose();
-    this.debugTools.dispose();
-    for (const pickup of this.pickups) pickup.dispose();
-    this.player.dispose();
-    this.renderer.dispose();
-    window.__THREE_GAME_DIAGNOSTICS__ = undefined;
-    window.__THREE_GAME_TEST_HOOKS__ = undefined;
+    this.sim?.dispose();
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.unlockAudio);
+    window.removeEventListener('pointerdown', this.unlockAudio);
+    delete window.__THREE_GAME_DIAGNOSTICS__;
+    delete window.__THREE_GAME_TEST_HOOKS__;
   }
 
-  private update(delta: number, elapsed: number): void {
-    this.frame += 1;
-    if (this.pausedForScreenshot) {
-      this.publishDiagnostics();
+  private readonly onResize = () => this.stage.resize();
+  private readonly unlockAudio = () => this.sfx.unlock();
+
+  private enterPhase(phase: Phase): void {
+    this.phase = phase;
+    this.input.resetHeld();
+    this.holdTime = [0, 0];
+    this.screens.show(SCREEN_FOR[phase]);
+    const camera: CameraMode = phase === 'action' ? 'action' : phase === 'replay' ? 'follow' : phase === 'result' ? 'result' : 'overview';
+    this.stage.setCameraMode(camera);
+  }
+
+  private startSession(mode: 1 | 2): void {
+    if (this.phase !== 'title' || !this.R) return;
+    this.mode = mode;
+    this.session = new Session(mode);
+    this.goToGoal(0);
+  }
+
+  private goToGoal(index: number): void {
+    if (!this.session) return;
+    this.session.goalIndex = index;
+    if (this.session.finished) {
+      this.screens.summary(this.session.records, this.session.totalStars());
+      this.enterPhase('summary');
       return;
     }
-    if (!this.complete) this.elapsed += delta;
+    this.disposeSim();
+    this.stage.stopRun();
+    this.clearProps();
+    this.goal = GOALS[index];
+    this.build = new BuildState(this.goal, this.mode);
+    this.characters = [spawnCharacter(0), spawnCharacter(1)];
+    this.obstacles = obstaclesFor(this.goal);
+    this.stage.setGoal(this.goal);
+    this.stage.setBreakMarker(null);
+    this.outcome = null;
+    this.goalCardLeft = GOAL_CARD_SECONDS;
+    this.buildElapsed = 0;
+    this.enterPhase('goal');
+  }
 
-    resizeRenderer(this.renderer, this.camera, this.tuning.maxDpr);
-    const animDelta = this.reducedMotion ? 0 : delta;
-    const animElapsed = this.reducedMotion ? 0 : elapsed;
-    this.player.update(delta, animElapsed, this.input, this.tuning, ARENA);
+  private startBuild(repair: boolean): void {
+    this.buildTimeLeft = repair ? this.goal.repairSeconds : this.goal.buildSeconds;
+    this.stage.setBreakMarker(null);
+    this.enterPhase(repair ? 'repair' : 'build');
+  }
 
-    for (const pickup of this.pickups) {
-      pickup.update(animDelta, animElapsed);
+  private startAction(): void {
+    if (!this.R || !this.session) return;
+    this.preRunLayout = this.build.snapshot();
+    this.preRunCharacters = this.characters.map((c) => ({ ...c }));
+    this.disposeSim();
+    this.sim = new RunSim(this.R, this.goal, this.build.snapshot());
+    this.stage.startRun(this.sim);
+    this.acc = 0;
+    this.slowUntil = null;
+    this.slowMoShown = false;
+    this.outcome = null;
+    this.replayState = { active: false, hash: null, matches: null };
+    this.session.current.runs += 1;
+    this.bannerTime = 1.4;
+    this.screens.clearPopups();
+    this.enterPhase('action');
+  }
+
+  private finishRun(replay: boolean): void {
+    const sim = this.sim;
+    if (!sim?.outcome) return;
+    const outcome = sim.outcome;
+    this.stage.syncRun(sim, 0);
+    this.props = { ...sim.props };
+    this.stage.setProps(this.props);
+    if (this.fanOn) {
+      this.sfx.fanStop();
+      this.fanOn = false;
     }
-
-    const collected = this.collision.collectPickups(this.player.group.position, this.pickups, 0.55);
-    for (const pickup of collected) {
-      this.score += 1;
-      this.audio.pickup(pickup.index);
-      this.hud.flashPickup();
+    if (replay) {
+      this.replayState = { active: false, hash: outcome.hash, matches: outcome.hash === this.outcome?.hash };
+      if (!this.replayState.matches) console.error('리플레이 해시 불일치', outcome.hash, this.outcome?.hash);
+    } else {
+      this.outcome = outcome;
+      if (!this.session) return;
+      if (outcome.success) {
+        this.resultPenalty = this.session.current.repairs > 0 && outcome.starCount > 1;
+        this.resultStars = this.session.scoreSuccess(outcome.starCount, outcome.stages);
+        this.sfx.success();
+      } else {
+        this.resultPenalty = false;
+        this.resultStars = 0;
+        this.session.current.stages = Math.max(this.session.current.stages, outcome.stages);
+        this.sfx.fail();
+      }
     }
+    const shown = this.outcome ?? outcome;
+    this.stage.setBreakMarker(shown.success || !shown.breakPoint ? null : shown.breakPoint.position);
+    this.disposeSim();
+    this.renderResult();
+    this.enterPhase('result');
+  }
 
-    if (this.score >= this.pickups.length) {
-      this.complete = true;
+  private renderResult(): void {
+    const o = this.outcome;
+    if (!o || !this.session) return;
+    this.screens.result({
+      success: o.success,
+      reason: o.reason,
+      stars: this.resultStars,
+      starFlags: o.stars,
+      penalty: this.resultPenalty,
+      stages: o.stages,
+      chain: o.chain,
+      breakKey: o.breakPoint?.key ?? null,
+      breakLabel: o.breakPoint?.label ?? null,
+      goal: this.goal,
+      last: this.session.goalIndex >= GOALS.length - 1,
+    });
+  }
+
+  private startReplay(): void {
+    if (this.phase !== 'result' || !this.R || !this.preRunLayout) return;
+    this.disposeSim();
+    this.sim = new RunSim(this.R, this.goal, cloneLayout(this.preRunLayout));
+    this.stage.setBreakMarker(null);
+    this.stage.startRun(this.sim);
+    this.clearProps();
+    this.stage.setProps(this.props);
+    this.acc = 0;
+    this.slowUntil = null;
+    this.replayState = { active: true, hash: null, matches: null };
+    this.screens.clearPopups();
+    this.enterPhase('replay');
+  }
+
+  private resultContinue(): void {
+    if (this.phase === 'summary') {
+      this.resetToTitle();
+      return;
     }
+    if (this.phase !== 'result' || !this.outcome || !this.session) return;
+    if (this.outcome.success) {
+      this.goToGoal(this.session.goalIndex + 1);
+      return;
+    }
+    this.stage.stopRun();
+    this.clearProps();
+    this.stage.setBreakMarker(null);
+    if (this.preRunLayout) this.build.restore(this.preRunLayout);
+    if (this.preRunCharacters) this.characters = this.preRunCharacters.map((c) => ({ ...c }));
+    this.session.current.repairs += 1;
+    this.startBuild(true);
+  }
 
-    this.cameraRig.update(delta, this.player.group.position, this.tuning.cameraLag);
-    this.hud.update(this.score, this.pickups.length, this.elapsed, this.complete);
+  private skipGoal(): void {
+    if (this.phase !== 'result' || !this.outcome || this.outcome.success || !this.session) return;
+    this.session.skip();
+    this.goToGoal(this.session.goalIndex + 1);
+  }
+
+  private resetToTitle(): void {
+    this.disposeSim();
+    this.stage.stopRun();
+    this.session = null;
+    this.goal = GOALS[0];
+    this.build = new BuildState(this.goal, 1);
+    this.characters = [spawnCharacter(0), spawnCharacter(1)];
+    this.stage.setGoal(this.goal);
+    this.stage.setBreakMarker(null);
+    this.outcome = null;
+    this.enterPhase('title');
+  }
+
+  private disposeSim(): void {
+    this.sim?.dispose();
+    this.sim = null;
+  }
+
+  private clearProps(): void {
+    this.props = { candle: false, grandpa: false, tv_button: false };
+  }
+
+  private update(dt: number): void {
+    this.frame += 1;
+    this.elapsed += dt;
+    this.input.update();
+    this.sfx.frame();
+    if (!this.paused) {
+      if (this.phase === 'title') this.updateTitle();
+      else if (this.phase === 'goal') this.updateGoal(dt);
+      else if (this.phase === 'build' || this.phase === 'repair') this.updateBuild(dt);
+      else if (this.phase === 'action' || this.phase === 'replay') this.updateRun(dt);
+      else if (this.phase === 'result') this.updateResult();
+      else if (this.phase === 'summary') this.updateSummary();
+    }
+    this.syncVisuals(dt);
     this.publishDiagnostics();
   }
 
-  private render(): void {
-    this.renderer.render(this.scene, this.camera);
+  private anyRunPressed(): boolean {
+    return [0, 1].some((i) => this.input.intent(i).runPressed);
   }
 
-  private createScene(): void {
-    this.scene.background = new THREE.Color('#151713');
-    this.scene.fog = new THREE.Fog('#151713', 20, 44);
-
-    const hemisphere = new THREE.HemisphereLight('#f6f1df', '#2b322d', 1.7);
-    this.scene.add(hemisphere);
-
-    const sun = new THREE.DirectionalLight('#fff1bf', 2.6);
-    sun.position.set(-5, 9, 6);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.near = 0.5;
-    sun.shadow.camera.far = 30;
-    sun.shadow.camera.left = -14;
-    sun.shadow.camera.right = 14;
-    sun.shadow.camera.top = 12;
-    sun.shadow.camera.bottom = -12;
-    this.scene.add(sun);
-
-    this.scene.add(this.createArena());
-    this.scene.add(this.player.group);
-    this.createPickups();
+  private updateTitle(): void {
+    this.screens.title(this.titleSelection);
+    if (!this.R) return;
+    if (this.input.pressed('Digit1') || this.input.pressed('Numpad1')) return this.startSession(1);
+    if (this.input.pressed('Digit2') || this.input.pressed('Numpad2')) return this.startSession(2);
+    const stick = this.input.padStickPressed[0];
+    if (stick !== 0) this.titleSelection = stick > 0 ? 2 : 1;
+    if (this.input.intent(0).action || this.anyRunPressed()) this.startSession(this.titleSelection);
   }
 
-  private createArena(): THREE.Group {
-    const arena = new THREE.Group();
-    const floorTexture = this.createFloorTexture();
-    floorTexture.wrapS = THREE.RepeatWrapping;
-    floorTexture.wrapT = THREE.RepeatWrapping;
-    floorTexture.repeat.set(ARENA.halfWidth / 2, ARENA.halfDepth / 2);
+  private updateGoal(dt: number): void {
+    this.goalCardLeft -= dt;
+    this.screens.goal(this.goal, this.session?.goalIndex ?? 0, GOALS.length, Math.max(0, this.goalCardLeft), (k) => this.build.budget(k));
+    if (this.goalCardLeft <= 0 || this.anyRunPressed()) this.startBuild(false);
+  }
 
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(ARENA.halfWidth * 2, ARENA.halfDepth * 2, 1, 1),
-      new THREE.MeshStandardMaterial({
-        color: '#2a2c25',
-        map: floorTexture,
-        roughness: 0.72,
-        metalness: 0.02,
-      }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    arena.add(floor);
-
-    const railMaterial = new THREE.MeshStandardMaterial({
-      color: '#d94f35',
-      roughness: 0.52,
-      metalness: 0.08,
-    });
-    const longRailGeometry = new THREE.BoxGeometry(ARENA.halfWidth * 2 + 1, 0.55, 0.42);
-    const shortRailGeometry = new THREE.BoxGeometry(0.42, 0.55, ARENA.halfDepth * 2 + 1);
-    const rails = [
-      new THREE.Mesh(longRailGeometry, railMaterial),
-      new THREE.Mesh(longRailGeometry, railMaterial),
-      new THREE.Mesh(shortRailGeometry, railMaterial),
-      new THREE.Mesh(shortRailGeometry, railMaterial),
-    ];
-    rails[0].position.set(0, 0.28, -ARENA.halfDepth - 0.24);
-    rails[1].position.set(0, 0.28, ARENA.halfDepth + 0.24);
-    rails[2].position.set(-ARENA.halfWidth - 0.24, 0.28, 0);
-    rails[3].position.set(ARENA.halfWidth + 0.24, 0.28, 0);
-    for (const rail of rails) {
-      rail.castShadow = true;
-      rail.receiveShadow = true;
-      arena.add(rail);
+  private updateBuild(dt: number): void {
+    if (!this.session) return;
+    this.buildTimeLeft -= dt;
+    if (this.phase === 'build') this.buildElapsed += dt;
+    for (let i = 0; i < this.mode; i++) {
+      const intent = this.input.intent(i);
+      const c = this.characters[i];
+      const p = this.build.players[i];
+      this.moving[i] = !p.pose && moveCharacter(c, intent, dt, this.obstacles);
+      if (intent.rotLeft) this.build.rotate(i, -1);
+      if (intent.rotRight) this.build.rotate(i, 1);
+      if (intent.cycle) this.build.cycle(i);
+      if (intent.freeze) {
+        const result = this.build.freeze(i, c);
+        if (result.feedback === 'freeze') {
+          if (result.snapped) {
+            c.x = result.snapped.x;
+            c.z = result.snapped.z;
+          }
+          this.session.current.freezes += 1;
+          this.sfx.place('freeze');
+        } else if (result.feedback === 'unfreeze') this.sfx.place('pick');
+        else this.sfx.place('reject');
+      }
+      this.build.updateGhost(i, c);
+      if (intent.action) {
+        const feedback = this.build.act(i);
+        if (feedback === 'place') {
+          this.sfx.place('place');
+          if (this.session.current.firstPlaceSeconds === null) this.session.current.firstPlaceSeconds = this.buildElapsed;
+        } else if (feedback === 'pick') this.sfx.place('pick');
+        else this.sfx.place('reject');
+        this.build.updateGhost(i, c);
+      }
+      this.holdTime[i] = intent.runHeld ? this.holdTime[i] + dt : 0;
     }
-
-    const markerMaterial = new THREE.MeshBasicMaterial({ color: '#f5ba49' });
-    const markerGeometry = new THREE.RingGeometry(0.68, 0.72, 48);
-    const centerMarker = new THREE.Mesh(markerGeometry, markerMaterial);
-    centerMarker.rotation.x = -Math.PI / 2;
-    centerMarker.position.y = 0.018;
-    arena.add(centerMarker);
-
-    return arena;
+    const gauge = Math.max(...this.holdTime.slice(0, this.mode)) / HOLD_TO_RUN;
+    this.screens.build(this.goal, this.phase === 'repair' ? '수리' : '빌드', this.buildTimeLeft, gauge, (k) => this.build.budget(k), this.playerPanels());
+    if (gauge >= 1 || this.buildTimeLeft <= 0) this.startAction();
   }
 
-  private createPickups(): void {
-    const positions = [
-      [-8, -4],
-      [-3, -5],
-      [3, -4.8],
-      [8, -3],
-      [-7.5, 3.5],
-      [-1.5, 4.7],
-      [4.5, 3.8],
-      [8.2, 1.4],
-    ];
-
-    positions.forEach(([x, z], index) => {
-      const pickup = new Pickup(index, new THREE.Vector3(x, 0.8, z));
-      this.pickups.push(pickup);
-      this.scene.add(pickup.group);
-    });
+  private playerPanels(): PlayerPanel[] {
+    return this.build.players.slice(0, this.mode).map((p) => ({
+      kind: p.kind,
+      left: p.kind ? this.build.budget(p.kind) : 0,
+      rot: p.rot,
+      pose: p.pose,
+      reason: p.ghost?.reason ?? null,
+      state: p.ghost?.state ?? null,
+    }));
   }
 
-  private createFloorTexture(): THREE.CanvasTexture {
-    const size = 256;
-    const textureCanvas = document.createElement('canvas');
-    textureCanvas.width = size;
-    textureCanvas.height = size;
-    const context = textureCanvas.getContext('2d');
-    if (!context) throw new Error('Could not create floor texture context.');
-
-    context.fillStyle = '#282a24';
-    context.fillRect(0, 0, size, size);
-    context.strokeStyle = 'rgba(246, 241, 223, 0.08)';
-    context.lineWidth = 1;
-    for (let i = 0; i <= size; i += 32) {
-      context.beginPath();
-      context.moveTo(i, 0);
-      context.lineTo(i, size);
-      context.moveTo(0, i);
-      context.lineTo(size, i);
-      context.stroke();
+  private updateRun(dt: number): void {
+    const sim = this.sim;
+    if (!sim) return;
+    if (this.phase === 'replay' && this.anyRunPressed()) {
+      while (!sim.finished) sim.step();
+      this.finishRun(true);
+      return;
     }
-    context.strokeStyle = 'rgba(245, 186, 73, 0.24)';
-    context.lineWidth = 2;
-    context.strokeRect(8, 8, size - 16, size - 16);
-
-    const texture = new THREE.CanvasTexture(textureCanvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
+    const slow = this.slowUntil !== null && sim.tick < this.slowUntil;
+    this.acc += dt * this.timeScale * (slow ? 0.25 : 1);
+    let steps = 0;
+    while (this.acc >= DT && steps < MAX_TICKS_PER_FRAME && !sim.finished) {
+      this.acc -= DT;
+      steps += 1;
+      this.handleEvents(sim, sim.step());
+    }
+    if (steps >= MAX_TICKS_PER_FRAME) this.acc = 0;
+    this.stage.syncRun(sim, dt);
+    this.props = { ...sim.props };
+    this.stage.setProps(this.props);
+    this.stage.setFocus(sim.focusPoint());
+    this.bannerTime -= dt;
+    this.screens.action(sim.chain.filter((c) => sim.entities[c.entity].trackable).length, sim.chain, this.bannerTime > 0 && this.phase === 'action');
+    if (sim.finished) this.finishRun(this.phase === 'replay');
   }
 
-  private installTestHooks(): void {
-    window.__THREE_GAME_TEST_HOOKS__ = {
-      seed: (value: number) => {
-        this.rng = createSeededRandom(value);
-      },
-      setState: (name: string) => {
-        if (name !== 'active-play' && name !== 'complete') throw new Error(`Unknown test state: ${name}`);
-        this.resetRun();
-        if (name === 'complete') this.completeRun();
-        this.render();
-        this.publishDiagnostics();
-        return { state: name };
-      },
-      setPausedForScreenshot: (paused: boolean) => {
-        this.pausedForScreenshot = paused;
-      },
-      setReducedMotion: (enabled: boolean) => {
-        this.reducedMotion = enabled;
-        if (enabled) {
-          this.player.stabilizeVisuals();
-          for (const pickup of this.pickups) pickup.stabilizeVisuals();
+  private handleEvents(sim: RunSim, events: SimEvent[]): void {
+    for (const e of events) {
+      if (e.type === 'impact') {
+        if (e.strength >= 0.25) this.sfx.impact(e.strength);
+      } else if (e.type === 'squeak') {
+        this.sfx.squeak();
+      } else if (e.type === 'device') {
+        if (e.behavior === 'blower' && !this.fanOn) {
+          this.sfx.fanStart();
+          this.fanOn = true;
         }
-        this.render();
-        this.publishDiagnostics();
-      },
-      hideDebugUi: (hidden: boolean) => {
-        this.debugTools.setHidden(hidden);
-      },
-    };
+      } else if (e.type === 'activate') {
+        const entity = sim.entities[e.entity];
+        if (entity.trackable) this.screens.popup(this.stage.project(add(sim.entityPosition(entity), vec(0, 0.7, 0))), '+1');
+      } else if (e.type === 'goal') {
+        this.slowUntil = sim.tick + SLOW_MO_TICKS;
+        this.slowMoShown = true;
+        this.sfx.goalCue();
+      }
+    }
   }
 
-  private resetRun(): void {
-    this.score = 0;
-    this.elapsed = 0;
-    this.complete = false;
-    this.player.reset();
-    for (const pickup of this.pickups) {
-      pickup.reset(this.rng() * Math.PI * 2);
+  private updateResult(): void {
+    for (let i = 0; i < 2; i++) {
+      const intent = this.input.intent(i);
+      if (i >= this.mode && !intent.runPressed) continue;
+      if (intent.runPressed) return this.resultContinue();
+      if (intent.action) return this.startReplay();
+      if (intent.cycle) return this.skipGoal();
     }
-    this.cameraRig.snapTo(this.player.group.position);
-    this.hud.setTarget(this.pickups.length);
-    this.hud.update(this.score, this.pickups.length, this.elapsed, this.complete);
   }
 
-  private completeRun(): void {
-    for (const pickup of this.pickups) {
-      if (pickup.active) pickup.collect();
+  private updateSummary(): void {
+    if (this.anyRunPressed()) this.resetToTitle();
+  }
+
+  private syncVisuals(dt: number): void {
+    const building = this.phase === 'build' || this.phase === 'repair';
+    const key = JSON.stringify(this.build.layout);
+    if (key !== this.layoutKey) {
+      this.layoutKey = key;
+      this.stage.setLayout(this.build.layout);
     }
-    this.score = this.pickups.length;
-    this.complete = true;
-    this.hud.update(this.score, this.pickups.length, this.elapsed, this.complete);
+    for (let i = 0; i < 2; i++) {
+      const p = this.build.players[i];
+      const show = building && i < this.mode && p && !p.pose;
+      this.stage.setGhost(i, show && p.ghost ? p.ghost : null, PLAYER_COLORS[i]);
+    }
+    const running = this.phase === 'action' || this.phase === 'replay' || this.phase === 'result';
+    const views: CharacterView[] = this.characters.map((c, i) => {
+      const frozen = Boolean(this.build.players[i]?.pose);
+      const inPlay = this.session !== null && i < this.mode && this.phase !== 'title' && this.phase !== 'summary';
+      if (running && !frozen && inPlay) {
+        const s = SPECTATORS[i];
+        return { x: s.x, z: s.z, yaw: -Math.PI / 4, visible: true, bob: this.reducedMotion ? 0 : Math.abs(Math.sin(this.elapsed * 6 + i)) * 0.12 };
+      }
+      const bob = this.moving[i] && !this.reducedMotion ? Math.abs(Math.sin(c.walk)) * 0.08 : 0;
+      return { x: c.x, z: c.z, yaw: facingYaw(c), visible: inPlay && !frozen, bob };
+    });
+    this.stage.setCharacters(views);
+    this.stage.setGlow((this.phase === 'goal' || building) && !this.reducedMotion, this.elapsed);
+    this.stage.update(this.reducedMotion ? 1 : dt, this.elapsed);
+    const awake = (this.phase === 'action' || this.phase === 'replay' || this.phase === 'result') && this.props.grandpa;
+    this.screens.setGrandpa(this.phase === 'title' ? null : this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake);
+    const bp = this.phase === 'result' && this.outcome && !this.outcome.success ? this.outcome.breakPoint : null;
+    this.screens.setBreak(bp ? this.stage.project(add(bp.position, vec(0, 1.25, 0))) : null);
+  }
+
+  private render(): void {
+    this.stage.render();
   }
 
   private publishDiagnostics(): void {
-    const info = this.renderer.info;
+    const info = this.stage.renderer.info;
+    const c0 = this.characters[0];
+    const sim = this.sim;
+    const o = this.outcome;
+    const budget: Partial<Record<PartKind, number>> = {};
+    for (const k of budgetKinds(this.goal)) budget[k] = this.build.budget(k);
     window.__THREE_GAME_DIAGNOSTICS__ = {
       frame: this.frame,
       elapsed: this.elapsed,
-      score: this.score,
-      targetScore: this.pickups.length,
-      complete: this.complete,
-      player: {
-        position: {
-          x: this.player.group.position.x,
-          y: this.player.group.position.y,
-          z: this.player.group.position.z,
-        },
-        speed: this.player.velocity.length(),
-      },
+      score: this.session?.totalStars() ?? 0,
+      targetScore: GOALS.length * 3,
+      complete: this.phase === 'summary',
+      player: { position: { x: c0.x, y: 0, z: c0.z }, speed: this.moving[0] ? 3.2 : 0 },
       renderer: {
         calls: info.render.calls,
         triangles: info.render.triangles,
@@ -331,14 +517,116 @@ export class Game {
         clientHeight: this.canvas.clientHeight,
         width: this.canvas.width,
         height: this.canvas.height,
-        dpr: Math.min(window.devicePixelRatio || 1, this.tuning.maxDpr),
+        dpr: window.devicePixelRatio || 1,
       },
+      phase: this.phase,
+      mode: this.mode,
+      goalIndex: this.session?.goalIndex ?? 0,
+      goalId: this.goal.id,
+      simReady: this.R !== null,
+      simError: this.simError,
+      buildTimeLeft: this.buildTimeLeft,
+      timeScale: this.timeScale,
+      slowMoShown: this.slowMoShown,
+      camera: { mode: this.stage.cameraMode },
+      players: this.build.players.slice(0, this.mode).map((p, i) => ({
+        position: { x: this.characters[i].x, z: this.characters[i].z },
+        frozen: p.pose,
+        selectedPart: p.kind,
+        rot: p.rot,
+        ghost: p.ghost ? { gx: p.ghost.gx, gz: p.ghost.gz, yMm: p.ghost.yMm, valid: p.ghost.valid, state: p.ghost.state, reason: p.ghost.reason } : null,
+      })),
+      placementCount: this.build.layout.placements.length,
+      budgetLeft: budget,
+      layout: cloneLayout(this.build.layout),
+      run: sim
+        ? {
+            tick: sim.tick,
+            success: sim.successTick !== null,
+            reason: sim.reason,
+            stages: sim.chain.filter((x) => sim.entities[x.entity].trackable).length,
+            chain: sim.chain.filter((x) => sim.entities[x.entity].trackable).map((x) => x.label),
+            breakPoint: null,
+            hash: null,
+            stars: null,
+          }
+        : o
+          ? {
+              tick: o.endTick,
+              success: o.success,
+              reason: o.reason,
+              stages: o.stages,
+              chain: o.chain.filter((x) => x.key !== 'starter').map((x) => x.label),
+              breakPoint: o.breakPoint?.label ?? null,
+              hash: o.hash,
+              stars: this.resultStars,
+            }
+          : null,
+      replay: { ...this.replayState },
+      session: {
+        totalStars: this.session?.totalStars() ?? 0,
+        goals: this.session?.records.map((r) => ({ ...r })) ?? [],
+      },
+      audio: { ...this.sfx.counts },
+      gamepads: this.input.padCount,
     };
   }
 
-  private getElement(selector: string): HTMLElement {
-    const element = document.querySelector<HTMLElement>(selector);
-    if (!element) throw new Error(`Missing element: ${selector}`);
-    return element;
+  private installTestHooks(): void {
+    window.__THREE_GAME_TEST_HOOKS__ = {
+      seed: () => undefined,
+      setState: (name: string) => {
+        if (name === 'title') this.resetToTitle();
+        else if (name === 'goal') {
+          if (!this.session) {
+            if (!this.R) throw new Error('sim not ready');
+            this.mode = 1;
+            this.session = new Session(1);
+          }
+          this.goToGoal(this.session.goalIndex);
+        } else if (name === 'build') {
+          if (!this.session) {
+            if (!this.R) throw new Error('sim not ready');
+            this.mode = 1;
+            this.session = new Session(1);
+            this.goToGoal(0);
+          }
+          this.startBuild(false);
+        } else if (name === 'summary') {
+          if (!this.session) this.session = new Session(this.mode);
+          this.screens.summary(this.session.records, this.session.totalStars());
+          this.enterPhase('summary');
+        } else throw new Error(`Unknown state ${name}`);
+        return { state: this.phase };
+      },
+      setPausedForScreenshot: (paused: boolean) => {
+        this.paused = paused;
+      },
+      setReducedMotion: (enabled: boolean) => {
+        this.reducedMotion = enabled;
+      },
+      hideDebugUi: () => undefined,
+      loadLayout: (layout: Layout) => {
+        if (this.phase !== 'build' && this.phase !== 'repair') return { ok: false, errors: [`지금 단계(${this.phase})에서는 불러올 수 없어요`] };
+        const check = validateLayout(this.goal, layout, this.mode);
+        if (!check.ok) return check;
+        this.build.restore(layout);
+        for (const b of layout.bodies) {
+          const c = this.characters[b.player];
+          if (c) {
+            c.x = b.gx * 0.25;
+            c.z = b.gz * 0.25;
+          }
+        }
+        return check;
+      },
+      getLayout: () => cloneLayout(this.build.layout),
+      setTimeScale: (scale: number) => {
+        this.timeScale = Math.max(1, Math.min(8, scale));
+      },
+      setBuildTimeLeft: (seconds: number) => {
+        this.buildTimeLeft = seconds;
+      },
+    };
   }
 }

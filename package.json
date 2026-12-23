@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic-compat": "0.21.0",
-    "lil-gui": "^0.21.0",
     "three": "^0.184.0"
   },
   "devDependencies": {
