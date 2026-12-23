@@ -82,17 +82,19 @@ async function boxOf(page: Page, selector: string): Promise<{ x: number; y: numb
 }
 
 async function expectTags(page: Page, players: number[], message: string): Promise<void> {
-  const { tags, heads, aside } = await page.evaluate(() => ({
+  const { tags, heads } = await page.evaluate(() => ({
     tags: [...document.querySelectorAll('.name-tag:not([hidden])')].map((t) => ({ text: t.textContent ?? '', bottom: t.getBoundingClientRect().bottom })),
     heads: window.__THREE_GAME_DIAGNOSTICS__?.art.characters.map((c) => c.head?.y ?? -1) ?? [],
-    aside: [...document.querySelectorAll('.name-tag:not([hidden])')].map((t) => {
+  }));
+  expect(tags.map((t) => t.text.slice(0, 2)), `PT-15 ${message} 이름표`).toEqual(players.map((p) => `P${p + 1}`));
+  tags.forEach((t, i) => expect(t.bottom, `PT-15 ${message} P${players[i] + 1} 이름표가 머리 위`).toBeLessThanOrEqual(heads[players[i]]));
+  const aside = await page.evaluate(() =>
+    [...document.querySelectorAll('.name-tag:not([hidden])')].map((t) => {
       const { left, right } = t.getBoundingClientRect();
       const head = window.__THREE_GAME_DIAGNOSTICS__?.art.characters[Number(t.textContent?.slice(1, 2)) - 1].head;
       return left < 9 || right > innerWidth - 9 ? 0 : Math.abs((left + right) / 2 - (head?.x ?? 0));
     }),
-  }));
-  expect(tags.map((t) => t.text.slice(0, 2)), `PT-15 ${message} 이름표`).toEqual(players.map((p) => `P${p + 1}`));
-  tags.forEach((t, i) => expect(t.bottom, `PT-15 ${message} P${players[i] + 1} 이름표가 머리 위`).toBeLessThanOrEqual(heads[players[i]]));
+  );
   expect(Math.max(0, ...aside), `GD-8 ${message} 이름표의 가운데가 머리 위`).toBeLessThan(15);
   if (tags.length > 0) await expectContrast(page, '.name-tag:not([hidden])', 4.5);
 }
