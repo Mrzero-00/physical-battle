@@ -665,7 +665,7 @@ export class Game {
       } else if (e.type === 'meow') {
         const { x, y } = this.stage.project(add(e.position, vec(0, 0.35, 0)));
         this.sfx.meow();
-        this.screens.popup({ x: x + 34, y }, '냐앙!');
+        this.screens.popup({ x: x + 48, y }, '냐앙!');
       } else if (e.type === 'nudge') {
         this.showAct(e.nudge.player, e.nudge.kind, e.nudge.rot);
         if (this.phase === 'action' && this.R && this.preRunLayout) this.baseline ??= new RunSim(this.R, this.goal, cloneLayout(this.preRunLayout));
@@ -732,8 +732,7 @@ export class Game {
     this.screens.setNameTags(perPlayer((i) => this.nameTag(i)));
     const awake = (this.phase === 'action' || this.phase === 'replay' || this.phase === 'result') && this.props.grandpa;
     this.screens.setGrandpa(this.phase === 'title' ? null : this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake);
-    const bp = this.phase === 'result' && this.outcome && !this.outcome.success ? this.outcome.breakPoint : null;
-    this.screens.setBreak(bp ? this.stage.project(add(bp.position, vec(0, 1.25, 0))) : null);
+    this.screens.setBreak(this.phase === 'result' ? this.stage.breakLabelPoint() : null);
   }
 
   private nameTag(player: number): NameTag | null {

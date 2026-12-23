@@ -13,7 +13,7 @@ export interface CharacterInput {
   moveYaw: number;
   cameraYaw: number;
   interacted: boolean;
-  aim: number | null;
+  aim?: number | null;
   focus: { x: number; y: number; z: number } | null;
   reduced: boolean;
 }
@@ -321,8 +321,9 @@ export class CharacterRig {
       this.legs[i].position.y = legY[i];
     }
     setFace(this.torso, face);
-    this.ring.geometry = input.aim === null ? ringGeometry() : arrowRingGeometry();
-    this.ring.rotation.y = (input.aim ?? this.yaw) - this.yaw;
+    const aim = input.aim ?? null;
+    this.ring.geometry = aim === null ? ringGeometry() : arrowRingGeometry();
+    this.ring.rotation.y = (aim ?? this.yaw) - this.yaw;
   }
 
   headHeight(): number {

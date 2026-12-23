@@ -1,15 +1,16 @@
-// 플레이 테스트 (2인·4인 실제 입력, 모의 패드와 끊김, 세 목표 완주, 실패와 수리, 리플레이 해시, 캐릭터 반응·연출·글자 대비)
+// 플레이 테스트 (2인·4인 실제 입력, 모의 패드와 끊김, 세 목표 완주, 실패와 수리, 작동 중 개입과 마지막 기회, 리플레이 해시, 캐릭터 반응·연출·글자 대비)
 import { expect, test, type Page } from '@playwright/test';
 import type { DeviceId } from '../src/input/devices';
 import { SCENE_COLORS } from '../src/render/palette';
 import { GOALS } from '../src/sim/data/goals';
 import type { Layout } from '../src/sim/layout';
 import { loadRapier } from '../src/sim/rapier';
-import { simulate } from '../src/sim/run';
+import { simulate, type RunOutcome } from '../src/sim/run';
 import { M1_SOLUTIONS } from './fixtures/m1-solutions';
+import { RESCUES } from './fixtures/m2-rescues';
 import { FOUR_BODIES } from './fixtures/party-layouts';
 import { closeup, collectErrors, diag, enterBuild, hold, joinParty, loadLayout, openGame, recordRuns, runLog, sampleDiag, settleCamera, waitPhase, type Diag } from './helpers/game';
-import { installPads, setPad, tapPad, waitFrames } from './helpers/pads';
+import { installPads, setPad, tapPad, tapTogether, waitFrames, walkPad } from './helpers/pads';
 import { colorHex, contrastOf, cssColor } from './helpers/ui-contrast';
 
 const SHOTS = 'artifacts/m1';
@@ -102,6 +103,80 @@ async function expectCardsClear(page: Page, d: Diag): Promise<void> {
 function expectCalm(d: Diag): void {
   for (const c of d.art.characters) expect(['idle', 'walk'], 'AP-11 result를 떠난 뒤 mood').toContain(c.mood);
   expect(d.art.fx.active, 'AP-13 result를 떠난 뒤 연출이 비워짐').toBe(0);
+}
+
+function rescue(kind: string): Layout {
+  const found = RESCUES.find((r) => r.inWindow && r.nudge.kind === kind);
+  if (!found) throw new Error(kind);
+  return found.layout;
+}
+
+async function startRun(page: Page, layout: Layout, timeScale: number): Promise<void> {
+  await loadLayout(page, layout);
+  await page.evaluate((scale) => {
+    window.__THREE_GAME_TEST_HOOKS__?.setTimeScale(scale);
+    window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0);
+  }, timeScale);
+  await waitPhase(page, 'action');
+}
+
+async function setSpeed(page: Page, timeScale: number): Promise<void> {
+  await page.evaluate((scale) => window.__THREE_GAME_TEST_HOOKS__?.setTimeScale(scale), timeScale);
+}
+
+async function waitLastChance(page: Page): Promise<Diag> {
+  await page.waitForFunction(() => typeof window.__THREE_GAME_DIAGNOSTICS__?.run?.lastChance === 'number');
+  await setSpeed(page, 1);
+  return diag(page);
+}
+
+async function pressEveryFrame(page: Page, codes: string[]): Promise<string[]> {
+  return page.evaluate(
+    (codes) =>
+      new Promise<string[]>((resolve) => {
+        const seen = new Set<string>();
+        const step = () => {
+          const d = window.__THREE_GAME_DIAGNOSTICS__;
+          if (!d) throw new Error('no diagnostics');
+          seen.add(`${d.phase}${d.run?.lastChance ? '+창' : ''}${d.resultLock > 0 ? '+잠금' : ''}`);
+          if (d.phase === 'result' && d.resultLock === 0) {
+            resolve([...seen]);
+            return;
+          }
+          for (const type of ['keydown', 'keyup']) for (const code of codes) window.dispatchEvent(new KeyboardEvent(type, { code }));
+          requestAnimationFrame(step);
+        };
+        step();
+      }),
+    codes,
+  );
+}
+
+async function clickSkipWhileLocked(page: Page): Promise<{ lock: number; ticks: number; chances: number }> {
+  return page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        let ticks = 0;
+        let chances = 0;
+        const step = () => {
+          const d = window.__THREE_GAME_DIAGNOSTICS__;
+          if (!d) throw new Error('no diagnostics');
+          if (d.phase !== 'result') {
+            ticks = Math.max(ticks, d.run?.tick ?? 0);
+            chances += typeof d.run?.lastChance === 'number' ? 1 : 0;
+            requestAnimationFrame(step);
+            return;
+          }
+          document.querySelector<HTMLButtonElement>('#screen-result [data-act="skip"]')?.click();
+          resolve({ lock: d.resultLock, ticks, chances });
+        };
+        step();
+      }),
+  );
+}
+
+function expectSameRun(d: Diag, node: RunOutcome, message: string): void {
+  expect(d.run, message).toMatchObject({ hash: node.hash, tick: node.endTick, stages: node.stages, success: node.success, nudges: node.nudges });
 }
 
 test.setTimeout(300_000);
@@ -664,5 +739,221 @@ test('PT-13·PT-14·PT-16 패드가 끊겨도 나머지는 계속하고, 다시 
   expect(await diag(page), 'PT-13 결과 화면에서 이어받아도 리플레이가 되지 않음').toMatchObject({ phase: 'result', party: [{}, { devices: ['pad1'], connected: true }, {}] });
   await tapPad(page, 1, 'a');
   await waitPhase(page, 'replay');
+  expect(errors).toEqual([]);
+});
+
+test('IV-3·IV-10·IV-11 네 명이 작동 중에 걷고 개입하고, 리플레이로 똑같이 다시 본다', async ({ page }) => {
+  test.setTimeout(30_000);
+  const errors = collectErrors(page);
+  await recordRuns(page);
+  await installPads(page);
+  await openGame(page);
+  await joinParty(page, ['kb-left', 'pad0', 'pad1', 'pad2']);
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  const R = await loadRapier();
+  const helpers = page.locator('.helper');
+
+  const walked: Layout = { ...rescue('puff'), bodies: [{ player: 3, pose: 'pillar', gx: 6, gz: 12, yMm: 0, rot: 20 }] };
+  await startRun(page, walked, 1);
+  const lateJoin = async () => {
+    await expect(helpers.nth(3)).toHaveText('P4굳음');
+    expect((await diag(page)).players.map((p) => p.nudge), 'IV-11 멀리 있는 사람과 굳은 사람').toEqual(['far', 'far', 'far', 'frozen']);
+    await tapTogether(page, [[1, 'a'], [2, 'a']]);
+    await expect(page.locator('.popup', { hasText: '연쇄 곁에서만!' })).toBeVisible();
+    await setPad(page, 1, { connected: false });
+    await expect(helpers.nth(2)).toHaveText('P3연결 끊김');
+    await setPad(page, 3, { connected: true });
+    await tapPad(page, 3, 'a');
+    await expect(helpers.nth(2)).toHaveText('P3A 입김Y 점프');
+    expect(partyOf(await diag(page)), 'IV-11 이어받기').toEqual(['kb-left', 'pad0', 'pad3', 'pad2']);
+  };
+  await Promise.all([walkPad(page, 0, 1, [[1.9, 1], [3.5, -2.45]]), lateJoin()]);
+  const atCandle = await diag(page);
+  expect(atCandle.run?.nudges, 'IV-11 멀리서 누르기, 굳은 사람, 이어받은 A는 기록이 없음').toEqual([]);
+  expect(atCandle.audio, 'IV-11 이어받은 A는 입김이 아님').toMatchObject({ puff: 0, whistle: 0 });
+  await tapTogether(page, [[0, 'y'], [0, 'a']]);
+  await expect(page.locator('.popup', { hasText: '직접은 반칙!' })).toBeVisible();
+  await expectContrast(page, '.popup', 4.5);
+  const foul = await diag(page);
+  expect(foul.audio, 'IV-11 촛불에 직접, 두 키를 같이 누르면 입김 하나만').toMatchObject({ puff: 1, stomp: 0, whistle: 1 });
+  expect(foul.art.characters[1].mood).toBe('puff');
+  await expect.poll(async () => (await diag(page)).art.characters[1].mood, { intervals: [30] }).toBe('watch');
+
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setReducedMotion(true));
+  await setPad(page, 0, { buttons: { y: true } });
+  const still = await sampleDiag(page, 250, 20);
+  await setPad(page, 0, { buttons: { y: false } });
+  const stomping = still.filter((s) => s.d.art.characters[1].mood === 'stomp');
+  expect(stomping.length, 'IV-13 줄인 움직임의 점프').toBeGreaterThan(3);
+  for (const { d } of stomping) expect([d.art.characters[1].lift, d.art.fx.active], 'IV-13 줄인 움직임이면 뛰지 않고 입자도 없음').toEqual([0, 0]);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setReducedMotion(false));
+
+  await setSpeed(page, 8);
+  const seen = await pressEveryFrame(page, ['KeyR', 'KeyF', 'Space']);
+  expect(seen, 'IV-10 창과 잠금을 모두 지나감').toEqual(expect.arrayContaining(['action', 'action+창', 'result+잠금', 'result']));
+  await waitFrames(page, 3);
+  const failed = await diag(page);
+  expect(failed, 'IV-10 연타해도 결과 화면').toMatchObject({ phase: 'result', goalIndex: 0 });
+  expectSameRun(failed, simulate(R, GOALS[0], walked), 'IV-11 걷기만 하면 걷지 않은 작동과 같음');
+  await page.keyboard.down('KeyR');
+  await expect.poll(() => page.locator('[data-act="skip"]').evaluate((e: HTMLElement) => parseInt(e.style.getPropertyValue('--fill'), 10)), { intervals: [30] }).toBeGreaterThan(20);
+  await page.keyboard.up('KeyR');
+  await waitFrames(page, 3);
+  expect((await diag(page)).phase, 'IV-10 짧게 누른 R').toBe('result');
+  expect(await page.locator('[data-act="skip"]').evaluate((e: HTMLElement) => e.style.getPropertyValue('--fill'))).toBe('0%');
+
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'repair');
+  const layout = rescue('puff');
+  await startRun(page, layout, 8);
+  await waitLastChance(page);
+  await Promise.all([walkPad(page, 0, 1, [[-1.7, -1.2], [-0.55, -1.8]]), walkPad(page, 3, 2, [[1.7, 1], [1.7, -1.3], [0.55, -1.5]])]);
+  const ready = await diag(page);
+  expect(ready.players.map((p) => p.nudge), 'IV-11 곁에 선 두 사람').toEqual(['far', 'ok', 'ok', 'far']);
+  await expect(page.locator('.helper.near')).toHaveCount(2);
+  for (const selector of ['.helper.near b', '.helper.near span', '.helper.near kbd']) await expectContrast(page, selector, 4.5);
+  await tapTogether(page, [[0, 'a'], [3, 'y']]);
+  const both = await diag(page);
+  expect(both.run?.nudges.map((n) => [n.player, n.kind, n.tick]), 'IV-3 두 명이 같은 틱에').toEqual([[1, 'puff', ready.run?.tick], [2, 'stomp', ready.run?.tick]]);
+  await waitFrames(page, 6);
+  await shot(page, 'nudge-4p', PARTY);
+  expect(both.renderer.calls, 'IV-13 draw calls').toBeLessThanOrEqual(300);
+  expect(both.renderer.triangles, 'IV-13 triangles').toBeLessThanOrEqual(750_000);
+  await expect(helpers.nth(1)).toHaveText('P2썼어요');
+  await expect(page.locator('#hud-action .chip.help')).toHaveCount(2);
+  await expectContrast(page, '#hud-action .chip.help', 4.5);
+  await tapPad(page, 0, 'y');
+  expect((await diag(page)).run?.nudges, 'IV-11 한 번 쓴 사람').toHaveLength(2);
+  await setSpeed(page, 8);
+  await waitPhase(page, 'result');
+  const helped = await diag(page);
+  expectSameRun(helped, simulate(R, GOALS[0], layout, { nudges: both.run?.nudges }), 'IV-3 Node에서 기록으로 다시 돌린 것과 같음');
+  expect(helped.session.goals[0], '요약에 남는 개입').toMatchObject({ runs: 2, nudges: 2 });
+
+  await tapPad(page, 2, 'a');
+  await waitPhase(page, 'replay');
+  const again = await diag(page);
+  for (const n of both.run?.nudges ?? []) expect(again.players[n.player].position, 'IV-3 리플레이에서 기록된 자리').toEqual({ x: n.xMm / 1000, z: n.zMm / 1000 });
+  await tapPad(page, 2, 'a');
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.run?.nudges.length === 2);
+  expect((await diag(page)).run?.nudges, 'IV-3 리플레이의 기록').toEqual(both.run?.nudges);
+  await waitPhase(page, 'result');
+  const replayed = await diag(page);
+  expect(replayed.replay, 'IV-3 리플레이').toMatchObject({ hash: helped.run?.hash, matches: true });
+  expectSameRun(replayed, simulate(R, GOALS[0], layout, { nudges: both.run?.nudges }), 'IV-3 리플레이 뒤에도 같은 결과');
+  await tapPad(page, 2, 'a');
+  await waitPhase(page, 'replay');
+  await tapPad(page, 0, 'start');
+  await waitPhase(page, 'result');
+  expect((await diag(page)).replay, 'IV-3 건너뛴 리플레이').toMatchObject({ hash: helped.run?.hash, matches: true });
+  const log = await runLog(page);
+  const moods = (phase: string) => new Set(log.filter((s) => s.phase === phase).flatMap((s) => s.moods));
+  expect([...moods('action')], '작동 중 움직임').toEqual(expect.arrayContaining(['walk', 'watch', 'puff', 'stomp']));
+  expect([...moods('replay')], '리플레이의 동작').toEqual(expect.arrayContaining(['watch', 'puff', 'stomp']));
+  expect(errors).toEqual([]);
+});
+
+test('IV-12·IV-13 마지막 기회를 그만두고, 모두 굳으면 건너뛰고, 박수로 고양이를 몰아 살린다', async ({ page }) => {
+  test.setTimeout(30_000);
+  const errors = collectErrors(page);
+  await recordRuns(page);
+  await installPads(page);
+  await openGame(page);
+  await joinParty(page, ['kb-left', 'pad0', 'pad1', 'pad2']);
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  const R = await loadRapier();
+  const box = page.locator('.last-chance');
+  const gauge = () => page.locator('.last-chance .gauge i').evaluate((e: HTMLElement) => parseInt(e.style.width, 10));
+
+  await startRun(page, rescue('puff'), 8);
+  await expect(box).toBeHidden();
+  const opened = await waitLastChance(page);
+  await expect(box).toBeVisible();
+  await expect(box).toContainText('마지막 기회!');
+  await expect(box).toContainText('그만하기');
+  await expect(page.locator('.helper').first(), 'IV-13 고양이가 없으면 박수 안내도 없음').toHaveText('P1F 입김C 점프');
+  expect(opened.camera.mode, 'IV-12 방 전체를 봄').toBe('overview');
+  for (const selector of ['.last-chance span', '.last-chance strong', '.last-chance small', '.last-chance kbd', '.helper b', '.helper span', '.helper kbd']) await expectContrast(page, selector, 4.5);
+  await settleCamera(page);
+  await shot(page, 'last-chance', PARTY);
+  await setPad(page, 0, { buttons: { start: true } });
+  await expect.poll(gauge, { intervals: [30] }).toBeGreaterThan(10);
+  await setPad(page, 0, { connected: false });
+  await expect.poll(gauge, { message: 'IV-12 누르던 패드가 끊기면 게이지가 비워짐', intervals: [30] }).toBe(0);
+  await setPad(page, 0, { connected: true });
+  const waiting = await diag(page);
+  expect(waiting.run?.tick, 'IV-12 창 동안 멈춘 틱').toBe(opened.run?.tick);
+  expect(waiting.run?.lastChance ?? 0).toBeLessThan(opened.run?.lastChance ?? 0);
+  await page.keyboard.down('Space');
+  await waitPhase(page, 'result');
+  await page.keyboard.up('Space');
+  expectSameRun(await diag(page), simulate(R, GOALS[0], rescue('puff')), 'IV-12 쓰지 않은 창은 결과에 남지 않음');
+  await page.keyboard.down('KeyR');
+  await waitPhase(page, 'goal');
+  await page.keyboard.up('KeyR');
+
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  await startRun(page, { placements: [], bodies: [0, 1, 2, 3].map((player) => ({ player, pose: 'pillar' as const, gx: -14 + player * 4, gz: 12, yMm: 0, rot: 20 })) }, 8);
+  const clicked = await clickSkipWhileLocked(page);
+  expect(clicked.ticks, 'IV-12 모두 굳은 작동을 끝까지 봄').toBeGreaterThan(200);
+  expect(clicked.chances, 'IV-12 모두 굳으면 창이 열리지 않음').toBe(0);
+  expect(clicked.lock, 'IV-10 잠금 중에 누름').toBeGreaterThan(0);
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  const frozenRun = (await diag(page)).session.goals[1];
+  expect(frozenRun, 'IV-10 클릭으로 건너뜀').toMatchObject({ runs: 1, skipped: true });
+
+  const tv = await diag(page);
+  await expect(page.locator('#hud-build .tray .chip'), 'IV-13 TV 목표의 부품').toHaveCount(10);
+  await expectCardsClear(page, tv);
+  const tray = await boxOf(page, '#hud-build .tray');
+  for (const p of [2, 4]) expect((await boxOf(page, `.player-card.p${p}`)).y - tray.y - tray.height, `IV-13 부품 목록과 P${p} 카드`).toBeGreaterThanOrEqual(8);
+  await startRun(page, rescue('clap'), 1);
+  await expect(page.locator('.helper').first(), 'IV-13 고양이가 있으면 박수 안내').toHaveText('P1F 입김C 점프R 박수');
+  await page.keyboard.down('KeyA');
+  const corners = sampleDiag(page, 3600, 100);
+  await Promise.all([
+    walkPad(page, 0, 1, [[-3.4, 0], [-3.4, -3.2], [-4.7, -3.7]]),
+    walkPad(page, 1, 2, [[2.2, 1.2], [2.5, -1.6], [4.5, -2.2], [4.7, -3.7]]),
+    walkPad(page, 2, 3, [[2.8, 3.7], [4.7, 3.7]]),
+  ]);
+  const walking = (await corners).filter((s) => s.d.phase === 'action' && s.d.run?.lastChance === null);
+  await page.keyboard.up('KeyA');
+  for (const { t, d } of walking) {
+    for (const [i, c] of d.art.characters.entries()) {
+      if (!c.head) throw new Error('missing head');
+      expect(c.head.x >= 0 && c.head.x <= 1280 && c.head.y >= 0 && c.head.y <= 720, `IV-13 ${Math.round(t)}ms P${i + 1} 머리 ${JSON.stringify(c.head)}`).toBe(true);
+    }
+  }
+  const far = walking.at(-1)?.d.players.map((p) => [Math.round(p.position.x), Math.round(p.position.z)]);
+  expect(far, 'IV-13 네 구석').toEqual([[-5, 4], [-5, -4], [5, -4], [5, 4]]);
+
+  await setSpeed(page, 8);
+  const cat = await waitLastChance(page);
+  await walkPad(page, 2, 3, [[2.4, 3.6], [-1.1, 1.8]]);
+  await tapPad(page, 2, 'x');
+  await page.waitForFunction((tick) => (window.__THREE_GAME_DIAGNOSTICS__?.run?.tick ?? 0) > tick + 14, cat.run?.tick ?? 0);
+  await expect(box, 'IV-12 개입하면 창이 닫힘').toBeHidden();
+  await shot(page, 'cat', PARTY);
+  expect((await diag(page)).audio, 'IV-9 박수와 울음소리').toMatchObject({ clap: 1, meow: 1 });
+  await waitPhase(page, 'result');
+  const saved = await diag(page);
+  expect(saved.run, 'IV-12 박수로 살림').toMatchObject({ success: true, nudges: [{ player: 3, kind: 'clap', tick: cat.run?.tick }] });
+  expectSameRun(saved, simulate(R, GOALS[2], rescue('clap'), { nudges: saved.run?.nudges }), 'IV-3 창에서 쓴 기록');
+  await expect(page.locator('.help-line')).toHaveText('P4의 박수가 살렸어요!');
+  await expectContrast(page, '.help-line', 4.5);
+  await expect(page.locator('#screen-result .chip')).toHaveText([/볼링공/, /판자/, /P4 박수/, /고양이/]);
+  await settleCamera(page);
+  await shot(page, 'nudge-result', PARTY);
+  const calls = Math.max(...(await runLog(page)).map((s) => s.calls));
+  expect(calls, 'IV-13 draw calls').toBeLessThanOrEqual(300);
   expect(errors).toEqual([]);
 });

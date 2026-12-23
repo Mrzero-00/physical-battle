@@ -30,7 +30,7 @@ function run(rig: CharacterRig, mood: Mood, seconds: number, reduced = false): {
   const squash: number[] = [];
   const lift: number[] = [];
   for (let t = 0; t < seconds; t += 1 / 60) {
-    rig.update({ mood, dt: 1 / 60, moveYaw: 1, cameraYaw: -0.9, interacted: false, aim: null, focus: null, reduced });
+    rig.update({ mood, dt: 1 / 60, moveYaw: 1, cameraYaw: -0.9, interacted: false, focus: null, reduced });
     squash.push(rig.squash);
     lift.push(rig.lift);
   }
@@ -83,7 +83,7 @@ describe('AP-9 캐릭터와 포즈', () => {
   test('AP-10 가만히 있다가 한 번 누르면 이동 방향으로 끝까지 돌고, 잠시 뒤 다시 카메라를 본다', () => {
     const rig = new CharacterRig(PLAYER_COLORS[0], 6);
     const step = (seconds: number, interacted = false) => {
-      for (let t = 0; t < seconds - 1e-6; t += 1 / 60) rig.update({ mood: 'idle', dt: 1 / 60, moveYaw: 1.6, cameraYaw: -0.9, interacted, aim: null, focus: null, reduced: false });
+      for (let t = 0; t < seconds - 1e-6; t += 1 / 60) rig.update({ mood: 'idle', dt: 1 / 60, moveYaw: 1.6, cameraYaw: -0.9, interacted, focus: null, reduced: false });
     };
     const toward = (yaw: number) => {
       const dir = rig.direction();
@@ -136,6 +136,20 @@ describe('AP-9 캐릭터와 포즈', () => {
     expect(dir.x * Math.cos(-0.9) - dir.z * Math.sin(-0.9), '박수는 카메라를 봄').toBeGreaterThan(0.95);
   });
 
+  test('줄인 움직임이면 개입 동작은 멈춘 자세이고, 세 자세의 팔이 서로 다르다', () => {
+    const rig = new CharacterRig(PLAYER_COLORS[0], 11);
+    const arms = () => ['armL', 'armR'].map((n) => find(rig.root, n).rotation.toArray().slice(0, 3));
+    const poses = (['idle', 'puff', 'stomp', 'clap'] as Mood[]).map((mood) => {
+      run(rig, mood, 0.1, true);
+      const before = arms();
+      const after = run(rig, mood, 0.4, true);
+      expect(arms(), mood).toEqual(before);
+      expect([new Set(after.lift), new Set(after.squash)], mood).toEqual([new Set([0]), new Set([1])]);
+      return JSON.stringify(before);
+    });
+    expect(new Set(poses).size).toBe(4);
+  });
+
   test('발밑 화살표는 조준이 있을 때만 나오고, 몸이 어디를 보든 조준 방향을 가리킨다', () => {
     const rig = new CharacterRig(PLAYER_COLORS[0], 10);
     const ring = find(rig.root, 'ring') as THREE.Mesh;
@@ -161,13 +175,12 @@ describe('AP-9 캐릭터와 포즈', () => {
     expect(new Set(still.squash)).toEqual(new Set([1]));
     expect(new Set(still.lift)).toEqual(new Set([0]));
     expect(reduced.blinks).toBe(0);
-    for (const mood of ['idle', 'watch', 'cheer', 'slump', 'puff', 'stomp', 'clap'] as Mood[]) {
+    for (const mood of ['idle', 'watch', 'cheer', 'slump'] as Mood[]) {
       run(reduced, mood, 0.1, true);
       const arms = () => ['armL', 'armR'].map((n) => find(reduced.root, n).rotation.toArray().slice(0, 3));
       const before = arms();
-      const after = run(reduced, mood, 0.4, true);
+      run(reduced, mood, 0.4, true);
       expect(arms(), `줄인 움직임 ${mood}`).toEqual(before);
-      expect([new Set(after.lift), new Set(after.squash)], `줄인 움직임 ${mood}`).toEqual([new Set([0]), new Set([1])]);
     }
     const idle = new CharacterRig(PLAYER_COLORS[1], 5);
     run(idle, 'idle', 8);

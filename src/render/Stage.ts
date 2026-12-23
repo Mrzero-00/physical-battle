@@ -72,6 +72,10 @@ const HOP_SECONDS = 0.7;
 const FAN_SPIN = 25;
 const RUN_HOP = 0.08;
 const RUN_HOP_RATE = 16;
+const MARKER_CONE = 0.75;
+const MARKER_REACH = 0.35;
+const MARKER_GAP = 0.3;
+const MARKER_LABEL = 0.65;
 const ACTION_FOLLOW = 0.35;
 const ACTION_ZOOM = 0.2;
 const TAG_HEIGHT = 1.2;
@@ -153,6 +157,7 @@ export class Stage {
   private readonly glowMaterial = new THREE.MeshBasicMaterial({ color: STATUS_COLORS.glow, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
   private readonly arrowMaterial = new THREE.MeshBasicMaterial({ color: STATUS_COLORS.glow });
   private readonly breakMarker: THREE.Group;
+  private coneHeight = MARKER_CONE;
   private readonly lastImpact = new Map<number, number>();
   private views: CharacterView[] = [];
   private poses: (THREE.Object3D | null)[] = PLAYER_COLORS.map(() => null);
@@ -222,7 +227,7 @@ export class Stage {
     ring.rotation.x = -Math.PI / 2;
     const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.32, 16), material);
     cone.rotation.x = Math.PI;
-    cone.position.y = 0.75;
+    cone.position.y = MARKER_CONE;
     cone.name = 'cone';
     group.add(ring, cone);
     group.visible = false;
@@ -390,6 +395,11 @@ export class Stage {
     this.effects.breath(position, yaw);
   }
 
+  breakLabelPoint(): { x: number; y: number } | null {
+    const { x, y, z } = this.breakMarker.position;
+    return this.breakMarker.visible ? this.project(new THREE.Vector3(x, y + this.coneHeight + MARKER_LABEL, z)) : null;
+  }
+
   clearEffects(): void {
     this.effects.clear();
     this.lastImpact.clear();
@@ -403,7 +413,11 @@ export class Stage {
 
   setBreakMarker(position: Vec3 | null): void {
     this.breakMarker.visible = Boolean(position);
-    if (position) this.breakMarker.position.set(position.x, Math.max(0.03, position.y - 0.15), position.z);
+    if (!position) return;
+    this.breakMarker.position.set(position.x, Math.max(0.03, position.y - 0.15), position.z);
+    const near = this.runVisuals.filter((v) => Math.hypot(v.group.position.x - position.x, v.group.position.z - position.z) < MARKER_REACH);
+    const top = Math.max(0, ...near.map((v) => new THREE.Box3().setFromObject(v.group).max.y));
+    this.coneHeight = Math.max(MARKER_CONE, top - this.breakMarker.position.y + MARKER_GAP);
   }
 
   setCameraMode(mode: CameraMode): void {
@@ -458,7 +472,7 @@ export class Stage {
     grandpa.bubble.scale.setScalar(still ? 0.75 : 0.75 + 0.25 * Math.sin(t * 1.6));
     candle.flame.scale.set(1, still ? 1 : 1 + 0.14 * Math.sin(t * 15) + 0.06 * Math.sin(t * 23), 1);
     const cone = this.breakMarker.getObjectByName('cone');
-    if (cone) cone.position.y = 0.75 + (still ? 0 : 0.1 * Math.sin(t * 5));
+    if (cone) cone.position.y = this.coneHeight + (still ? 0 : 0.1 * Math.sin(t * 5));
   }
 
   private actionShare(): number {
