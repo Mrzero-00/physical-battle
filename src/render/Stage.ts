@@ -64,6 +64,8 @@ const FIT_MARGIN = 0.35;
 const IMPACT_GAP = 0.15;
 const HOP_SECONDS = 0.7;
 const FAN_SPIN = 25;
+const RESULT_CARD_SPACE = 470;
+const RESULT_MARGIN = 20;
 const ROOM_POINTS: Vec3[] = [
   vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.minZ - 0.15),
   vec(ROOM.maxX, ROOM.wallHeight, ROOM.minZ - 0.15),
@@ -139,6 +141,7 @@ export class Stage {
   private resultTarget = BASE_TARGET.clone();
   private focus = BASE_TARGET.clone();
   private target = BASE_TARGET.clone();
+  private resultZoom = 1;
   private zoom = 1;
   private viewWidth = 16;
   private viewHeight = 9.6;
@@ -437,7 +440,7 @@ export class Stage {
           : this.cameraMode === 'action'
             ? this.overviewTarget.clone().lerp(this.focus, 0.35)
             : this.focus;
-    const desiredZoom = this.cameraMode === 'overview' ? 1 : this.cameraMode === 'result' ? 0.95 : this.cameraMode === 'action' ? 1.2 : 1.9;
+    const desiredZoom = this.cameraMode === 'overview' ? 1 : this.cameraMode === 'result' ? this.resultZoom : this.cameraMode === 'action' ? 1.2 : 1.9;
     const k = 1 - Math.exp(-dt * 3.5);
     this.target.lerp(desired, k);
     this.zoom += (desiredZoom - this.zoom) * k;
@@ -476,11 +479,14 @@ export class Stage {
     this.overviewTarget = BASE_TARGET.clone()
       .addScaledVector(SCREEN_RIGHT, (minX + maxX) / 2)
       .addScaledVector(SCREEN_UP, (minY + maxY) / 2);
-    this.resultTarget = this.overviewTarget.clone().addScaledVector(SCREEN_RIGHT, 2.2);
     const fitWidth = maxX - minX + FIT_MARGIN * 2;
     const fitHeight = maxY - minY + FIT_MARGIN * 2;
     this.viewHeight = Math.max(fitHeight, fitWidth / aspect);
     this.viewWidth = this.viewHeight * aspect;
+    const pixels = height / this.viewHeight;
+    const free = Math.max(width / 2, width - RESULT_CARD_SPACE);
+    this.resultZoom = Math.min(1, (free - RESULT_MARGIN * 2) / ((maxX - minX) * pixels));
+    this.resultTarget = this.overviewTarget.clone().addScaledVector(SCREEN_RIGHT, (width - free) / 2 / (pixels * this.resultZoom));
     this.camera.left = -this.viewWidth / 2;
     this.camera.right = this.viewWidth / 2;
     this.camera.top = this.viewHeight / 2;

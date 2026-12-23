@@ -25,6 +25,7 @@ const MAX_TICKS_PER_FRAME = 16;
 const DT = 1 / TICK_RATE;
 const DUST_STRENGTH = 0.3;
 const SPECTATORS = [vec(-2.9, 0, 3.6), vec(-1.9, 0, 3.6)];
+const TITLE_SPOTS = [vec(-4.5, 0, 3.55), vec(4.6, 0, -3.25)];
 
 const SCREEN_FOR: Record<Phase, ScreenName> = {
   title: 'title',
@@ -480,14 +481,15 @@ export class Game {
       this.stage.setGhost(i, show && p.ghost ? p.ghost : null, PLAYER_COLORS[i]);
     }
     const running = this.phase === 'action' || this.phase === 'replay' || this.phase === 'result';
+    const title = this.phase === 'title';
     const views: CharacterView[] = this.characters.map((c, i) => {
-      const spot = running ? SPECTATORS[i] : c;
+      const spot = title ? TITLE_SPOTS[i] : running ? SPECTATORS[i] : c;
       return {
         x: spot.x,
         z: spot.z,
         gameYaw: facingYaw(c),
-        visible: this.session !== null && i < this.mode && this.phase !== 'title' && this.phase !== 'summary',
-        frozen: Boolean(this.build.players[i]?.pose),
+        visible: title || (this.session !== null && i < this.mode && this.phase !== 'summary'),
+        frozen: !title && Boolean(this.build.players[i]?.pose),
         interacted: building && this.touched[i],
         mood: this.moodOf(i),
       };

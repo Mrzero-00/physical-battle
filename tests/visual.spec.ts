@@ -1,6 +1,13 @@
-// 화면 스모크 테스트 (캔버스가 비지 않았는지)
+// 화면 테스트 (캔버스가 비지 않았는지, 그래픽 지표·팔레트 연결·줄인 움직임·그리기 예산)
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
+import { PLAYER_COLORS, SCENE_COLORS } from '../src/render/palette';
+import baseline from './fixtures/art-baseline.json' with { type: 'json' };
+import { ART_STRESS } from './fixtures/art-stress';
+import { artMetrics, captureCanvas, pageLumaMean } from './helpers/art-metrics';
+import { collectErrors, diag, enterBuild, loadLayout, openGame, sampleDiag, waitPhase } from './helpers/game';
+import { cssColor } from './helpers/ui-contrast';
 
 type CanvasSample = {
   ok: boolean;
@@ -99,4 +106,93 @@ test('AC-3 시작 화면에서 빌드까지 가고 W로 P1이 화면 위쪽으�
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
+});
+
+test('AP-4·AP-5·AP-15 화면이 밝고 선명하고, 화면 색이 팔레트와 같다', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openGame(page);
+  const titleLumaMean = pageLumaMean(await page.screenshot({ fullPage: true }));
+  expect(await cssColor(page, '--bg'), 'AP-5 --bg').toBe(SCENE_COLORS.background);
+  expect(await cssColor(page, '--p1'), 'AP-5 --p1').toBe(PLAYER_COLORS[0]);
+  expect(await cssColor(page, '--p2'), 'AP-5 --p2').toBe(PLAYER_COLORS[1]);
+  expect(await page.locator('meta[name="theme-color"]').getAttribute('content'), 'AP-15 theme-color').toBe(SCENE_COLORS.background);
+  await enterBuild(page, 1);
+  await page.waitForTimeout(1200);
+  const art = (await diag(page)).art;
+  expect(art.background, 'AP-5 배경').toBe(SCENE_COLORS.background);
+  expect(art.characters.map((c) => c.visible), 'AP-10 1인 모드는 P2를 숨긴다').toEqual([true, false]);
+  const image = await captureCanvas(page);
+  mkdirSync('artifacts/art', { recursive: true });
+  writeFileSync('artifacts/art/canvas-build.png', image);
+  const metrics = { ...artMetrics(image), titleLumaMean };
+  console.log(`ART_METRICS ${JSON.stringify(metrics)}`);
+  expect(metrics.canvasLumaMean, 'AP-4').toBeGreaterThanOrEqual(170);
+  expect(metrics.canvasLumaP5, 'AP-4').toBeGreaterThanOrEqual(80);
+  expect(metrics.roomSatMean, 'AP-4').toBeGreaterThanOrEqual(baseline.roomSatMean + 0.08);
+  expect(metrics.roomVividShare, 'AP-4').toBeGreaterThanOrEqual(baseline.roomVividShare + 0.1);
+  expect(metrics.roomLumaMean, 'AP-4').toBeGreaterThanOrEqual(baseline.roomLumaMean - 5);
+  expect(metrics.titleLumaMean, 'AP-15').toBeGreaterThanOrEqual(180);
+  expect(errors).toEqual([]);
+});
+
+test('AP-10·AP-13 줄인 움직임이면 걸어도 튀거나 깜빡이지 않고 입자도 없다', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openGame(page);
+  await enterBuild(page, 1);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setReducedMotion(true));
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(80);
+  const samples = await sampleDiag(page, 1000, 50);
+  await page.keyboard.up('KeyD');
+  const p1 = samples.map((s) => s.d.art.characters[0]);
+  expect(p1.length).toBeGreaterThan(10);
+  expect(new Set(p1.map((c) => c.mood))).toEqual(new Set(['walk']));
+  expect(new Set(p1.map((c) => c.squash))).toEqual(new Set([1]));
+  expect(new Set(p1.map((c) => c.lift))).toEqual(new Set([0]));
+  expect(p1[p1.length - 1].blinks).toBe(p1[0].blinks);
+  expect(Math.max(...samples.map((s) => s.d.art.fx.active))).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('AP-14 부품을 다 쓰고 몸까지 굳힌 작동도 그리기 예산 안이다', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openGame(page);
+  await enterBuild(page, 2);
+  await loadLayout(page, ART_STRESS);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0));
+  await waitPhase(page, 'action');
+  const samples = await sampleDiag(page, 1500, 100);
+  const calls = Math.max(...samples.map((s) => s.d.renderer.calls));
+  const triangles = Math.max(...samples.map((s) => s.d.renderer.triangles));
+  console.log(`ART_STRESS calls=${calls} triangles=${triangles}`);
+  expect(samples[samples.length - 1].d.placementCount).toBe(15);
+  expect(calls).toBeGreaterThan(0);
+  expect(calls).toBeLessThanOrEqual(280);
+  expect(triangles).toBeLessThanOrEqual(750_000);
+  expect(errors).toEqual([]);
+});
+
+test('AP-14 이동하며 놓기·집기를 반복해도 지오메트리가 쌓이지 않는다', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openGame(page);
+  await enterBuild(page, 1);
+  const count = async () => (await diag(page)).placementCount;
+  const placeAndPick = async () => {
+    await page.keyboard.press('KeyF');
+    await expect.poll(count, { intervals: [30] }).toBe(1);
+    await page.keyboard.press('KeyF');
+    await expect.poll(count, { intervals: [30] }).toBe(0);
+  };
+  await placeAndPick();
+  const before = (await diag(page)).renderer.geometries;
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.down(i % 2 ? 'KeyA' : 'KeyD');
+    await page.waitForTimeout(90);
+    await page.keyboard.up(i % 2 ? 'KeyA' : 'KeyD');
+    await placeAndPick();
+  }
+  const after = (await diag(page)).renderer.geometries;
+  console.log(`ART_GEOMETRIES before=${before} after=${after}`);
+  expect(after - before).toBeLessThanOrEqual(3);
+  expect(errors).toEqual([]);
 });

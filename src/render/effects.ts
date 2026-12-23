@@ -64,7 +64,7 @@ class Pool {
     this.particles = Array.from({ length: capacity }, emptyParticle);
     for (let i = 0; i < capacity; i++) {
       this.mesh.setMatrixAt(i, HIDDEN);
-      this.mesh.setColorAt(i, new THREE.Color('#ffffff'));
+      this.mesh.setColorAt(i, new THREE.Color());
     }
     this.mesh.count = capacity;
     this.mesh.visible = false;
@@ -125,7 +125,7 @@ export class Effects {
 
   constructor() {
     this.confetti = new Pool(new THREE.PlaneGeometry(0.075, 0.05), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), CONFETTI_CAPACITY);
-    this.dust = new Pool(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85 }), DUST_CAPACITY);
+    this.dust = new Pool(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }), DUST_CAPACITY);
     this.group.add(this.confetti.mesh, this.dust.mesh);
   }
 

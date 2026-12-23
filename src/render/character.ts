@@ -168,7 +168,7 @@ export class CharacterRig {
 
   update(input: CharacterInput): void {
     const { mood, dt, reduced } = input;
-    if (!this.started) this.reset(input.moveYaw);
+    if (!this.started) this.reset(input.cameraYaw);
     if (mood !== this.mood) {
       this.mood = mood;
       this.phase = 0;
