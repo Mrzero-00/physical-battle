@@ -193,7 +193,7 @@ simulate(R, goal, layout, { nudges? }?);
 | 묶음 | 파일 |
 |---|---|
 | 시뮬레이션 | 새 `src/sim/nudge.ts`(상수·조건·효과·입김 조준), `src/sim/run.ts`, `src/sim/data/parts.ts`, `src/sim/data/goals.ts`(예산 두 줄) |
-| 게임·입력 | `src/game/Game.ts`, `src/game/session.ts`, 새 `src/game/resultKeys.ts`, `src/input/Input.ts`(부품 바꾸기 키를 누르고 있는지) |
+| 게임·입력 | `src/game/Game.ts`, `src/game/session.ts`, `src/game/characters.ts`(기록된 방향을 보게 하는 함수), 새 `src/game/resultKeys.ts`, `src/input/Input.ts`(부품 바꾸기 키를 누르고 있는지) |
 | 렌더 | `src/render/palette.ts`, `src/render/meshes.ts`, `src/render/character.ts`, `src/render/effects.ts`(필요하면), `src/render/Stage.ts` |
 | 화면·소리 | `src/ui/Screens.ts`, `src/styles.css`, `src/audio/Sfx.ts`, `src/vite-env.d.ts` |
 | 테스트 | 새 `tests/sim/{nudge,cat,rescue,balance}.test.ts`, `tests/game/result-keys.test.ts`, `tests/fixtures/{m2-rescues,weak-layouts}.ts`, `tests/fixtures/broken-chains.json`. 고침 `tests/render/palette.test.ts`, `tests/sim/purity.test.ts`, `tests/helpers/game.ts`. 추가 `tests/play.spec.ts`, `tests/helpers/pads.ts`, `tests/render/character.test.ts`, `tests/game/input.test.ts` |
