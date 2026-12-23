@@ -41,7 +41,7 @@ export async function diag(page: Page): Promise<Diag> {
 }
 
 export async function waitPhase(page: Page, phase: string, timeout = 60_000): Promise<void> {
-  await page.waitForFunction((p) => window.__THREE_GAME_DIAGNOSTICS__?.phase === p, phase, { timeout });
+  await page.waitForFunction((p) => window.__THREE_GAME_DIAGNOSTICS__?.phase === p && window.__THREE_GAME_DIAGNOSTICS__?.resultLock === 0, phase, { timeout });
 }
 
 export async function enterBuild(page: Page, mode: 1 | 2): Promise<void> {

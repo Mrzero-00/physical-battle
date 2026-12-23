@@ -8,6 +8,7 @@ export interface PlayerIntent {
   rotLeft: boolean;
   rotRight: boolean;
   cycle: boolean;
+  cycleHeld: boolean;
   freeze: boolean;
   runHeld: boolean;
   runPressed: boolean;
@@ -32,14 +33,15 @@ const PAD = { a: 0, x: 2, y: 3, lb: 4, rb: 5, start: 9, up: 12, down: 13, left: 
 const DEADZONE = 0.2;
 const QUICK_KEYS = ['Digit1', 'Digit2', 'Numpad1', 'Numpad2'];
 const KEY_MAPS = DEVICE_ORDER.map((d) => DEVICES[d].keys).filter((k): k is KeyMap => k !== null);
+const RUN_KEYS = KEY_MAPS.flatMap((k) => k.run);
 const GAME_KEYS = new Set([...KEY_MAPS.flatMap((k) => Object.values(k).flat() as string[]), ...QUICK_KEYS]);
 
 function emptyIntent(): PlayerIntent {
-  return { moveX: 0, moveY: 0, action: false, rotLeft: false, rotRight: false, cycle: false, freeze: false, runHeld: false, runPressed: false };
+  return { moveX: 0, moveY: 0, action: false, rotLeft: false, rotRight: false, cycle: false, cycleHeld: false, freeze: false, runHeld: false, runPressed: false };
 }
 
 function isActive(i: PlayerIntent): boolean {
-  return i.moveX !== 0 || i.moveY !== 0 || i.action || i.rotLeft || i.rotRight || i.cycle || i.freeze || i.runHeld || i.runPressed;
+  return i.moveX !== 0 || i.moveY !== 0 || i.action || i.rotLeft || i.rotRight || i.cycle || i.cycleHeld || i.freeze || i.runHeld || i.runPressed;
 }
 
 function browserPads(): readonly (PadLike | null)[] {
@@ -102,6 +104,11 @@ export class Input {
     for (const d of DEVICE_ORDER) this.releaseUntilUp(d);
   }
 
+  ignoreHeldRun(): void {
+    for (const code of RUN_KEYS) if (this.down.has(code)) this.stale.add(code);
+    for (const pad of this.pads.values()) if (pad.buttons[PAD.start]) pad.stale[PAD.start] = true;
+  }
+
   releaseUntilUp(device: DeviceId): void {
     const pad = this.pads.get(device);
     if (pad) pad.stale = [...pad.buttons];
@@ -157,6 +164,7 @@ export class Input {
       rotLeft: this.pressed(k.rotLeft),
       rotRight: this.pressed(k.rotRight),
       cycle: this.pressed(k.cycle),
+      cycleHeld: this.held(k.cycle),
       freeze: this.pressed(k.freeze),
       runHeld: k.run.some((code) => this.held(code)),
       runPressed: k.run.some((code) => this.pressed(code)),
@@ -195,6 +203,7 @@ export class Input {
       rotLeft: edge(PAD.lb),
       rotRight: edge(PAD.rb),
       cycle: edge(PAD.x),
+      cycleHeld: live(PAD.x),
       freeze: edge(PAD.y),
       runHeld: live(PAD.start),
       runPressed: edge(PAD.start),
@@ -214,6 +223,7 @@ export class Input {
         rotLeft: a.rotLeft || b.rotLeft,
         rotRight: a.rotRight || b.rotRight,
         cycle: a.cycle || b.cycle,
+        cycleHeld: a.cycleHeld || b.cycleHeld,
         freeze: a.freeze || b.freeze,
         runHeld: a.runHeld || b.runHeld,
         runPressed: a.runPressed || b.runPressed,

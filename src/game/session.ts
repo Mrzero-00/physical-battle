@@ -1,4 +1,4 @@
-// 세션 기록 (인원·목표 진행·별·플레이테스트 지표)
+// 세션 기록 (인원·목표 진행·별·개입·플레이테스트 지표)
 import { GOALS, type GoalId } from '../sim/data/goals';
 
 export interface GoalRecord {
@@ -10,6 +10,9 @@ export interface GoalRecord {
   repairs: number;
   firstPlaceSeconds: number | null;
   freezes: number;
+  nudges: number;
+  saves: number;
+  spoils: number;
   success: boolean;
   skipped: boolean;
 }
@@ -28,6 +31,9 @@ export class Session {
       repairs: 0,
       firstPlaceSeconds: null,
       freezes: 0,
+      nudges: 0,
+      saves: 0,
+      spoils: 0,
       success: false,
       skipped: false,
     }));

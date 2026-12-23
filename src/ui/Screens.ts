@@ -1,7 +1,8 @@
-// 한국어 DOM 화면 (시작·참가 자리·목표 카드·빌드 HUD·작동 HUD·결과·세션 요약·이름표와 라벨)
+// 한국어 DOM 화면 (시작·참가 자리·목표 카드·빌드 HUD·작동 HUD·개입 안내·결과·세션 요약·이름표와 라벨)
 import { DEVICES, DEVICE_ORDER, keyNames, type DeviceId, type KeyAction } from '../input/devices';
 import type { GoalDef } from '../sim/data/goals';
 import { PARTS, POSES, type PartKind, type PoseKind } from '../sim/data/parts';
+import type { NudgeKind, NudgeRecord } from '../sim/nudge';
 import type { ChainStep, JudgeReason } from '../sim/run';
 import { MAX_PLAYERS } from '../game/party';
 import type { GoalRecord } from '../game/session';
@@ -35,6 +36,20 @@ export interface NameTag {
   lost: boolean;
 }
 
+export interface HelperView {
+  state: 'near' | 'far' | 'used' | 'frozen' | 'lost';
+  keys: [NudgeKind, string[]][];
+}
+
+export interface ActionView {
+  stages: number;
+  chain: ChainStep[];
+  nudges: NudgeRecord[];
+  banner: boolean;
+  helpers: HelperView[];
+  lastChance: { seconds: number; gauge: number } | null;
+}
+
 export interface ResultView {
   success: boolean;
   reason: JudgeReason | null;
@@ -45,6 +60,8 @@ export interface ResultView {
   chain: ChainStep[];
   breakKey: string | null;
   breakLabel: string | null;
+  nudges: NudgeRecord[];
+  help: 'saved' | 'spoiled' | null;
   goal: GoalDef;
   last: boolean;
 }
@@ -73,6 +90,13 @@ const CONTROL_COLUMNS: [DeviceId, string][] = [
   ['pad0', '패드'],
 ];
 
+const NUDGES: Record<NudgeKind, { icon: string; label: string; subject: string }> = {
+  puff: { icon: '💨', label: '입김', subject: '입김이' },
+  stomp: { icon: '🦶', label: '점프', subject: '점프가' },
+  clap: { icon: '👏', label: '박수', subject: '박수가' },
+};
+const HELPER_NOTES = { used: '썼어요', frozen: '굳음', lost: '연결 끊김' };
+
 const JOIN_KEYS = CONTROL_COLUMNS.map(([d]) => (DEVICES[d].pad === null ? DEVICES[d].names.place : `패드 ${DEVICES[d].names.place}`));
 
 function keyCaps(names: string[]): string {
@@ -90,6 +114,26 @@ function budgetChips(goal: GoalDef, left: (kind: PartKind) => number): string {
       return `<span class="chip${n <= 0 ? ' empty' : ''}"><b>${PARTS[k].icon}</b>${esc(PARTS[k].label)} <em>×${n}</em></span>`;
     })
     .join('');
+}
+
+function chainChips(chain: ChainStep[], nudges: NudgeRecord[], brokenKey: string | null = null): string {
+  const steps = chain.map((c) => ({ tick: c.tick, html: `<span class="chip${c.key === brokenKey ? ' broken' : ''}">${c.icon} ${esc(c.label)}</span>` }));
+  const helps = nudges.map((n) => ({ tick: n.tick, html: `<span class="chip help p${n.player + 1}">${NUDGES[n.kind].icon} P${n.player + 1} ${NUDGES[n.kind].label}</span>` }));
+  return [...steps, ...helps]
+    .sort((a, b) => a.tick - b.tick)
+    .map((c) => c.html)
+    .join('<i>›</i>');
+}
+
+function helpLine(help: ResultView['help'], nudges: NudgeRecord[]): string {
+  const last = nudges.at(-1);
+  if (help === 'spoiled') return '가만히 뒀으면 성공이었어요!';
+  return help === 'saved' && last ? `P${last.player + 1}의 ${NUDGES[last.kind].subject} 살렸어요!` : '';
+}
+
+function helpCount(r: GoalRecord): string {
+  const notes = [r.saves > 0 ? `살림 ${r.saves}` : '', r.spoils > 0 ? `망침 ${r.spoils}` : ''].filter(Boolean);
+  return `${r.nudges}${notes.length > 0 ? ` (${notes.join(' · ')})` : ''}`;
 }
 
 export class Screens {
@@ -170,11 +214,15 @@ export class Screens {
     this.sections.action.innerHTML = `
       <div class="banner" data-ref="a-banner">작동!</div>
       <div class="stage-count"><span>연쇄</span><strong data-ref="a-stages">0</strong><span>단계</span></div>
+      <div class="last-chance" data-ref="a-last" hidden><p><span>마지막 기회!</span><strong data-ref="a-seconds"></strong></p>
+        <div class="gauge"><i data-ref="a-gauge"></i></div><small data-ref="a-stop"></small></div>
+      <ol class="helpers" data-ref="a-helpers"></ol>
       <div class="chain" data-ref="a-chain"></div>`;
     this.sections.result.innerHTML = `
       <div class="result-card">
         <h2 data-ref="r-head"></h2>
         <p class="reason" data-ref="r-reason"></p>
+        <p class="help-line" data-ref="r-help"></p>
         <div class="big-stars" data-ref="r-stars"></div>
         <p class="penalty" data-ref="r-penalty">수리 후 성공: 별 −1</p>
         <p class="stage-line" data-ref="r-stages"></p>
@@ -193,7 +241,7 @@ export class Screens {
       <div class="summary-card">
         <h2>세션 요약</h2>
         <p class="total" data-ref="s-total"></p>
-        <table class="summary-table"><thead><tr><th>목표</th><th>별</th><th>단계</th><th>작동</th><th>수리</th><th>첫 배치</th><th>몸 굳히기</th></tr></thead><tbody data-ref="s-rows"></tbody></table>
+        <table class="summary-table"><thead><tr><th>목표</th><th>별</th><th>단계</th><th>작동</th><th>수리</th><th>첫 배치</th><th>몸 굳히기</th><th>개입</th></tr></thead><tbody data-ref="s-rows"></tbody></table>
         <p class="hint">플레이테스트 메모: "한 판 더"가 나왔나요? 작동 순간 반응은 어땠나요?</p>
         <button type="button" data-act="restart"></button>
       </div>`;
@@ -287,10 +335,27 @@ export class Screens {
     this.setHtml(this.ref('build', 'b-players'), 'b-players', side(0) + side(1));
   }
 
-  action(stages: number, chain: ChainStep[], bannerVisible: boolean): void {
-    this.setText(this.ref('action', 'a-stages'), 'a-stages', String(stages));
-    this.ref('action', 'a-banner').classList.toggle('visible', bannerVisible);
-    this.setHtml(this.ref('action', 'a-chain'), 'a-chain', chain.map((c) => `<span class="chip">${c.icon} ${esc(c.label)}</span>`).join('<i>›</i>'));
+  action(view: ActionView): void {
+    this.setText(this.ref('action', 'a-stages'), 'a-stages', String(view.stages));
+    this.ref('action', 'a-banner').classList.toggle('visible', view.banner);
+    this.setHtml(this.ref('action', 'a-chain'), 'a-chain', chainChips(view.chain, view.nudges));
+    this.setHtml(this.ref('action', 'a-helpers'), 'a-helpers', view.helpers.map((h, i) => this.helper(h, i)).join(''));
+    const last = view.lastChance;
+    this.ref('action', 'a-last').hidden = !last;
+    if (!last) return;
+    this.setText(this.ref('action', 'a-seconds'), 'a-seconds', String(last.seconds));
+    this.setHtml(this.ref('action', 'a-stop'), 'a-stop', `그만하기 ${this.caps('run')} 길게`);
+    this.ref('action', 'a-gauge').style.width = `${Math.round(Math.min(1, last.gauge) * 100)}%`;
+  }
+
+  private helper(view: HelperView, player: number): string {
+    const open = view.state === 'near' || view.state === 'far';
+    const body = open ? view.keys.map(([kind, names]) => `<span>${keyCaps(names)} ${NUDGES[kind].label}</span>`).join('') : `<span>${HELPER_NOTES[view.state as keyof typeof HELPER_NOTES]}</span>`;
+    return `<li class="helper p${player + 1} ${view.state}"><b>P${player + 1}</b>${body}</li>`;
+  }
+
+  skipGauge(gauge: number): void {
+    el(this.sections.result, '[data-act="skip"]').style.setProperty('--fill', `${Math.round(gauge * 100)}%`);
   }
 
   result(view: ResultView): void {
@@ -305,17 +370,14 @@ export class Screens {
     );
     this.ref('result', 'r-penalty').hidden = !view.penalty;
     this.setText(this.ref('result', 'r-stages'), 'r-stages', `연쇄 ${view.stages}단계`);
-    this.setHtml(
-      this.ref('result', 'r-chain'),
-      'r-chain',
-      view.chain.map((c) => `<span class="chip${c.key === view.breakKey ? ' broken' : ''}">${c.icon} ${esc(c.label)}</span>`).join('<i>›</i>'),
-    );
+    this.setHtml(this.ref('result', 'r-chain'), 'r-chain', chainChips(view.chain, view.nudges, view.breakKey));
+    this.setText(this.ref('result', 'r-help'), 'r-help', helpLine(view.help, view.nudges));
     this.setText(this.ref('result', 'r-break'), 'r-break', view.success || !view.breakLabel ? '' : `끊긴 지점: ${view.breakLabel}`);
     const cont = el<HTMLButtonElement>(this.sections.result, '[data-act="continue"]');
     this.setHtml(cont, 'r-cont', `${view.success ? (view.last ? '요약 보기' : '다음 목표') : '수리하기'} ${this.caps('run')}`);
     this.setHtml(el(this.sections.result, '[data-act="replay"]'), 'r-replay', `리플레이 ${this.caps('place')}`);
     const skip = el<HTMLButtonElement>(this.sections.result, '[data-act="skip"]');
-    this.setHtml(skip, 'r-skip', `건너뛰기 ${this.caps('cycle')}`);
+    this.setHtml(skip, 'r-skip', `건너뛰기 ${this.caps('cycle')} 길게`);
     skip.hidden = view.success;
   }
 
@@ -328,7 +390,7 @@ export class Screens {
       records
         .map(
           (r) =>
-            `<tr><td>${esc(r.title)}</td><td class="stars-cell">${'★'.repeat(r.stars)}${'☆'.repeat(3 - r.stars)}</td><td>${r.stages}</td><td>${r.runs}</td><td>${r.repairs}</td><td>${r.firstPlaceSeconds === null ? '-' : `${r.firstPlaceSeconds.toFixed(1)}초`}</td><td>${r.freezes}</td></tr>`,
+            `<tr><td>${esc(r.title)}</td><td class="stars-cell">${'★'.repeat(r.stars)}${'☆'.repeat(3 - r.stars)}</td><td>${r.stages}</td><td>${r.runs}</td><td>${r.repairs}</td><td>${r.firstPlaceSeconds === null ? '-' : `${r.firstPlaceSeconds.toFixed(1)}초`}</td><td>${r.freezes}</td><td>${helpCount(r)}</td></tr>`,
         )
         .join(''),
     );

@@ -477,6 +477,96 @@ button:active {
   font-weight: 900;
 }
 
+.last-chance {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: 330px;
+  transform: translateX(-50%);
+  padding: 8px 18px 10px;
+  border-radius: 24px;
+  background: var(--gold);
+  box-shadow: 0 7px 0 rgba(43, 37, 64, 0.22);
+  text-align: center;
+}
+
+.last-chance p {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 0;
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.last-chance strong {
+  min-width: 30px;
+  font-size: 46px;
+  font-weight: 900;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.last-chance .gauge {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.last-chance .gauge i {
+  background: var(--ink);
+}
+
+.last-chance small {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.helpers {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.helper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  border-left: 10px solid var(--player);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--lift);
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.helper kbd:first-child {
+  margin-left: 0;
+}
+
+.helper.near {
+  background: var(--candy);
+}
+
+.helper.far,
+.helper.used,
+.helper.frozen,
+.helper.lost {
+  color: var(--muted);
+}
+
+.chip.help {
+  border: 3px solid var(--player);
+  padding: 2px 7px;
+}
+
 .chain {
   display: flex;
   flex-wrap: wrap;
@@ -524,6 +614,17 @@ button:active {
   font-weight: 800;
 }
 
+.help-line {
+  margin: 0 0 6px;
+  color: #6b3ff0;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.help-line:empty {
+  display: none;
+}
+
 .big-stars {
   display: flex;
   align-items: baseline;
@@ -568,6 +669,11 @@ button:active {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
+}
+
+.buttons [data-act='skip'] {
+  --fill: 0%;
+  background: linear-gradient(90deg, var(--candy) var(--fill), var(--soft) var(--fill));
 }
 
 .buttons [data-act='continue'] {

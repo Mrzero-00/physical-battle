@@ -1,4 +1,5 @@
-// Web Audio 합성 효과음 (충돌·삑·선풍기·성공·실패·놓기, 재생 횟수 집계)
+// Web Audio 합성 효과음 (충돌·삑·선풍기·성공·실패·놓기·개입·호루라기, 재생 횟수 집계)
+import type { NudgeKind } from '../sim/nudge';
 import { createSeededRandom } from '../utils/random';
 
 export interface AudioCounts {
@@ -8,10 +9,14 @@ export interface AudioCounts {
   fan: number;
   success: number;
   fail: number;
+  puff: number;
+  stomp: number;
+  clap: number;
+  whistle: number;
 }
 
 export class Sfx {
-  readonly counts: AudioCounts = { place: 0, impact: 0, squeak: 0, fan: 0, success: 0, fail: 0 };
+  readonly counts: AudioCounts = { place: 0, impact: 0, squeak: 0, fan: 0, success: 0, fail: 0, puff: 0, stomp: 0, clap: 0, whistle: 0 };
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
@@ -85,6 +90,27 @@ export class Sfx {
     this.impactsThisFrame += 1;
     this.counts.impact += 1;
     this.burst(400 + strength * 1600, 0.08 + strength * 0.12, 0.08 + strength * 0.35);
+  }
+
+  nudge(kind: NudgeKind): void {
+    this.counts[kind] += 1;
+    if (kind === 'puff') this.burst(1100, 0.38, 0.32);
+    else if (kind === 'stomp') {
+      this.tone('sine', 150, 45, 0, 0.22, 0.45);
+      this.burst(320, 0.14, 0.3);
+    } else {
+      this.burst(2600, 0.05, 0.35);
+      this.burst(1900, 0.09, 0.25);
+    }
+  }
+
+  whistle(): void {
+    this.counts.whistle += 1;
+    for (const start of [0, 0.16]) this.tone('square', 2300, 2450, start, start > 0 ? 0.3 : 0.12, 0.09);
+  }
+
+  countdown(): void {
+    this.tone('triangle', 720, 700, 0, 0.09, 0.2);
   }
 
   squeak(): void {

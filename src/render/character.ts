@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { createSeededRandom } from '../utils/random';
 import { addFace, cachedGeometry, helmetGeometry, mergePainted, painted, paintedMaterial, placed, setFace, solidMaterial, surfacePatch, type FaceState, type Surface } from './meshes';
 import { FACE_COLORS } from './palette';
+import type { NudgeKind } from '../sim/nudge';
 
-export type Mood = 'idle' | 'walk' | 'watch' | 'cheer' | 'slump';
+export type Mood = 'idle' | 'walk' | 'watch' | 'cheer' | 'slump' | NudgeKind;
 
 export interface CharacterInput {
   mood: Mood;

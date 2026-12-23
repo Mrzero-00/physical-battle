@@ -71,6 +71,13 @@ export function moveCharacter(c: Character, intent: PlayerIntent, dt: number, ob
   return true;
 }
 
+export function faceToward(c: Character, dx: number, dz: number): void {
+  const len = Math.sqrt(dx * dx + dz * dz);
+  if (len < 1e-6) return;
+  c.fx = dx / len;
+  c.fz = dz / len;
+}
+
 export function facingRot(c: Character): number {
   const angle = Math.atan2(-c.fz, c.fx);
   return ((Math.round(angle / (Math.PI / 12)) % 24) + 24) % 24;

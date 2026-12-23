@@ -34,7 +34,7 @@ interface ThreeGameDiagnostics {
     roomBounds: { minX: number; maxX: number; minY: number; maxY: number };
     floor: Record<'left' | 'front' | 'right', { x: number; y: number }>;
   };
-  players: { position: { x: number; z: number }; frozen: string | null; selectedPart: string | null; rot: number; ghost: ThreeGameGhostDiag | null }[];
+  players: { position: { x: number; z: number }; frozen: string | null; selectedPart: string | null; rot: number; nudge: import('./sim/nudge').NudgeResult | null; aim: number | null; ghost: ThreeGameGhostDiag | null }[];
   placementCount: number;
   budgetLeft: Record<string, number>;
   layout: import('./sim/layout').Layout;
@@ -45,12 +45,15 @@ interface ThreeGameDiagnostics {
     stages: number;
     chain: string[];
     breakPoint: string | null;
+    nudges: import('./sim/nudge').NudgeRecord[];
+    lastChance: number | null;
     hash: string | null;
     stars: number | null;
   } | null;
+  resultLock: number;
   replay: { active: boolean; hash: string | null; matches: boolean | null };
   session: { totalStars: number; goals: Record<string, unknown>[] };
-  audio: { place: number; impact: number; squeak: number; fan: number; success: number; fail: number };
+  audio: import('./audio/Sfx').AudioCounts;
   gamepads: number;
   art: import('./render/Stage').ArtState;
 }

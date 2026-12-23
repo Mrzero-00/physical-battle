@@ -7,7 +7,7 @@ const A = 0;
 const X = 2;
 const START = 9;
 const RIGHT = 15;
-const IDLE = { moveX: 0, moveY: 0, action: false, rotLeft: false, rotRight: false, cycle: false, freeze: false, runHeld: false, runPressed: false };
+const IDLE = { moveX: 0, moveY: 0, action: false, rotLeft: false, rotRight: false, cycle: false, cycleHeld: false, freeze: false, runHeld: false, runPressed: false };
 
 type Handler = (event: { code: string; repeat: boolean; preventDefault: () => void }) => void;
 

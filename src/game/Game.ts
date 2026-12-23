@@ -1,7 +1,7 @@
-// 게임 본체 (참가·단계 흐름·빌드·작동·리플레이·세션·진단·테스트 훅)
+// 게임 본체 (참가·단계 흐름·빌드·작동·개입·리플레이·세션·진단·테스트 훅)
 import { Sfx } from '../audio/Sfx';
 import { Loop } from '../core/Loop';
-import { DEVICES, DEVICE_ORDER, type DeviceId } from '../input/devices';
+import { DEVICES, DEVICE_ORDER, keyNames, type DeviceId } from '../input/devices';
 import { Input } from '../input/Input';
 import type { Mood } from '../render/character';
 import { PLAYER_COLORS } from '../render/palette';
@@ -10,13 +10,15 @@ import { GOALS, type GoalDef } from '../sim/data/goals';
 import type { PartKind } from '../sim/data/parts';
 import { PROPS } from '../sim/data/room';
 import { budgetKinds, cloneLayout, validateLayout, type Layout, type Rect } from '../sim/layout';
-import { add, vec } from '../sim/math';
+import { add, vec, yawCos, yawSin } from '../sim/math';
+import type { NudgeKind, NudgeRecord, NudgeResult } from '../sim/nudge';
 import { loadRapier, type Rapier } from '../sim/rapier';
 import { RunSim, SLOW_MO_TICKS, TICK_RATE, type PropState, type RunOutcome, type SimEvent } from '../sim/run';
-import { Screens, type NameTag, type PlayerPanel, type ScreenName } from '../ui/Screens';
+import { Screens, type HelperView, type NameTag, type PlayerPanel, type ScreenName } from '../ui/Screens';
 import { BuildState } from './build';
-import { facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
+import { faceToward, facingRot, facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
 import { MAX_PLAYERS, keepLastUsed, quickRoster, rosterDevices, slotConnected, takeOver, updateLobby, type Slot } from './party';
+import { ResultKeys } from './resultKeys';
 import { Session } from './session';
 import { SPECTATOR_HOMES, TITLE_SPOTS, spectatorSpots } from './spectators';
 
@@ -28,6 +30,8 @@ const MAX_TICKS_PER_FRAME = 16;
 const DT = 1 / TICK_RATE;
 const DUST_STRENGTH = 0.3;
 const JOIN_HOP_SECONDS = 1;
+const ACT_SECONDS = 0.5;
+const BASELINE_TICKS_PER_FRAME = 40;
 
 const SCREEN_FOR: Record<Phase, ScreenName> = {
   title: 'title',
@@ -50,6 +54,11 @@ const CAMERA_FOR: Record<Phase, CameraMode> = {
   replay: 'follow',
   summary: 'overview',
 };
+
+interface Aim {
+  result: NudgeResult;
+  rot: number;
+}
 
 function perPlayer<T>(make: (player: number) => T): T[] {
   return Array.from({ length: MAX_PLAYERS }, (_, i) => make(i));
@@ -92,6 +101,10 @@ export class Game {
   private outcome: RunOutcome | null = null;
   private resultStars = 0;
   private resultPenalty = false;
+  private baseline: RunSim | null = null;
+  private help: 'saved' | 'spoiled' | null = null;
+  private lastSeconds = 0;
+  private readonly resultKeys = new ResultKeys(() => this.input.resetHeld());
   private replayState = { active: false, hash: null as string | null, matches: null as boolean | null };
   private bannerTime = 0;
   private frame = 0;
@@ -101,6 +114,8 @@ export class Game {
   private layoutKey = '';
   private moving = perPlayer(() => false);
   private touched = perPlayer(() => false);
+  private acting = perPlayer(() => ({ kind: null as NudgeKind | null, left: 0 }));
+  private aims = perPlayer<Aim | null>(() => null);
   private fanOn = false;
   private props: PropState = { candle: false, grandpa: false, tv_button: false };
 
@@ -162,6 +177,9 @@ export class Game {
     this.moving.fill(false);
     this.touched.fill(false);
     this.hopLeft.fill(0);
+    this.acting = perPlayer(() => ({ kind: null, left: 0 }));
+    this.aims.fill(null);
+    this.lastSeconds = 0;
     this.screens.show(SCREEN_FOR[phase]);
     this.stage.setCameraMode(CAMERA_FOR[phase]);
   }
@@ -222,7 +240,8 @@ export class Game {
     this.preRunCharacters = this.characters.map((c) => ({ ...c }));
     this.disposeSim();
     this.spectators = spectatorSpots(this.goal, this.build.layout);
-    this.sim = new RunSim(this.R, this.goal, this.build.snapshot());
+    this.takeStands([]);
+    this.sim = new RunSim(this.R, this.goal, this.build.snapshot(), { players: this.mode });
     this.syncLayout();
     this.stage.startRun(this.sim);
     this.acc = 0;
@@ -236,6 +255,22 @@ export class Game {
     this.enterPhase('action');
   }
 
+  private takeStands(nudges: NudgeRecord[]): void {
+    this.characters.forEach((c, i) => {
+      if (this.build.players[i]?.pose) return;
+      const spot = this.spectators[i];
+      c.x = spot.x;
+      c.z = spot.z;
+      faceToward(c, -spot.x, -spot.z);
+    });
+    for (const n of nudges) {
+      const c = this.characters[n.player];
+      c.x = n.xMm / 1000;
+      c.z = n.zMm / 1000;
+      faceToward(c, yawCos(n.rot), -yawSin(n.rot));
+    }
+  }
+
   private finishRun(replay: boolean, skipped = false): void {
     const sim = this.sim;
     if (!sim?.outcome) return;
@@ -243,16 +278,17 @@ export class Game {
     this.stage.syncRun(sim, 0);
     this.props = { ...sim.props };
     this.stage.setProps(this.props, skipped);
-    if (this.fanOn) {
-      this.sfx.fanStop();
-      this.fanOn = false;
-    }
+    this.setFanSound(false);
     if (replay) {
       this.replayState = { active: false, hash: outcome.hash, matches: outcome.hash === this.outcome?.hash };
       if (!this.replayState.matches) console.error('리플레이 해시 불일치', outcome.hash, this.outcome?.hash);
     } else {
       this.outcome = outcome;
       if (!this.session) return;
+      this.help = this.judgeHelp(outcome);
+      this.session.current.nudges += outcome.nudges.length;
+      if (this.help === 'saved') this.session.current.saves += 1;
+      if (this.help === 'spoiled') this.session.current.spoils += 1;
       if (outcome.success) {
         this.resultPenalty = this.session.current.repairs > 0 && outcome.starCount > 1;
         this.resultStars = this.session.scoreSuccess(outcome.starCount, outcome.stages);
@@ -269,6 +305,14 @@ export class Game {
     this.disposeSim();
     this.renderResult();
     this.enterPhase('result');
+    this.resultKeys.open();
+  }
+
+  private judgeHelp(outcome: RunOutcome): 'saved' | 'spoiled' | null {
+    if (!this.baseline) return null;
+    const alone = this.baseline.runToEnd().success;
+    if (alone === outcome.success) return null;
+    return outcome.success ? 'saved' : 'spoiled';
   }
 
   private renderResult(): void {
@@ -284,6 +328,8 @@ export class Game {
       chain: o.chain,
       breakKey: o.breakPoint?.key ?? null,
       breakLabel: o.breakPoint?.label ?? null,
+      nudges: o.nudges,
+      help: this.help,
       goal: this.goal,
       last: this.session.goalIndex >= GOALS.length - 1,
     });
@@ -291,8 +337,10 @@ export class Game {
 
   private startReplay(): void {
     if (this.phase !== 'result' || !this.R || !this.preRunLayout) return;
+    const nudges = this.outcome?.nudges ?? [];
     this.disposeSim();
-    this.sim = new RunSim(this.R, this.goal, cloneLayout(this.preRunLayout));
+    this.takeStands(nudges);
+    this.sim = new RunSim(this.R, this.goal, cloneLayout(this.preRunLayout), { nudges });
     this.stage.setBreakMarker(null);
     this.stage.startRun(this.sim);
     this.clearProps();
@@ -347,6 +395,8 @@ export class Game {
   private disposeSim(): void {
     this.sim?.dispose();
     this.sim = null;
+    this.baseline?.dispose();
+    this.baseline = null;
   }
 
   private clearProps(): void {
@@ -364,7 +414,7 @@ export class Game {
       else if (this.phase === 'goal') this.updateGoal(dt);
       else if (this.phase === 'build' || this.phase === 'repair') this.updateBuild(dt);
       else if (this.phase === 'action' || this.phase === 'replay') this.updateRun(dt);
-      else if (this.phase === 'result') this.updateResult();
+      else if (this.phase === 'result') this.updateResult(dt);
       else if (this.phase === 'summary') this.updateSummary();
     }
     this.syncVisuals(this.paused ? 0 : dt);
@@ -452,7 +502,7 @@ export class Game {
       else this.sfx.place('reject');
     }
     for (let i = 0; i < this.mode; i++) this.build.updateGhost(i, this.characters[i]);
-    const gauge = Math.max(...this.holdTime.slice(0, this.mode)) / HOLD_TO_RUN;
+    const gauge = this.holdGauge();
     this.screens.build(this.goal, this.phase === 'repair' ? '수리' : '빌드', this.buildTimeLeft, gauge, (k) => this.build.budget(k), this.playerPanels());
     if (gauge >= 1 || this.buildTimeLeft <= 0) this.startAction();
   }
@@ -482,6 +532,11 @@ export class Game {
       this.finishRun(true, true);
       return;
     }
+    for (const act of this.acting) {
+      act.left -= dt;
+      if (act.left <= 0) act.kind = null;
+    }
+    if (this.phase === 'action') this.updateHelpers(sim, dt);
     const slow = this.slowUntil !== null && sim.tick < this.slowUntil;
     this.acc += dt * this.timeScale * (slow ? 0.25 : 1);
     let steps = 0;
@@ -491,13 +546,109 @@ export class Game {
       this.handleEvents(sim, sim.step());
     }
     if (steps >= MAX_TICKS_PER_FRAME) this.acc = 0;
-    this.stage.syncRun(sim, dt);
+    for (let i = 0; i < BASELINE_TICKS_PER_FRAME; i++) this.baseline?.step();
+    this.syncLastChance(sim);
+    const still = this.lastSeconds > 0;
+    this.stage.syncRun(sim, still ? 0 : dt);
+    this.setFanSound(!still && sim.entities.some((e) => e.behavior === 'blower' && sim.isRunning(e)));
+    this.aims = perPlayer((i) => (this.phase === 'action' && i < this.mode ? this.aimOf(sim, i) : null));
     this.props = { ...sim.props };
     this.stage.setProps(this.props);
     this.stage.setFocus(sim.focusPoint());
     this.bannerTime -= dt;
-    this.screens.action(sim.stages, sim.chain, this.bannerTime > 0 && this.phase === 'action');
+    this.screens.action({
+      stages: sim.stages,
+      chain: sim.chain,
+      nudges: sim.nudges,
+      banner: this.bannerTime > 0 && this.phase === 'action',
+      helpers: this.helperViews(sim),
+      lastChance: still ? { seconds: this.lastSeconds, gauge: this.holdGauge() } : null,
+    });
     if (sim.finished) this.finishRun(this.phase === 'replay');
+  }
+
+  private updateHelpers(sim: RunSim, dt: number): void {
+    for (let i = 0; i < this.mode; i++) {
+      const intent = this.input.intent(i);
+      this.holdTime[i] = this.lastSeconds > 0 && intent.runHeld ? this.holdTime[i] + dt : 0;
+      if (this.build.players[i].pose) continue;
+      this.moving[i] = moveCharacter(this.characters[i], intent, dt, this.obstacles);
+      const kind = intent.action ? 'puff' : intent.freeze ? 'stomp' : null;
+      if (kind && !this.acting[i].kind) this.tryNudge(sim, i, kind);
+    }
+    if (this.holdGauge() >= 1) sim.endLastChance();
+  }
+
+  private nudgeSpot(sim: RunSim, player: number, kind: NudgeKind): [number, number, number] {
+    const c = this.characters[player];
+    const xMm = Math.round(c.x * 1000);
+    const zMm = Math.round(c.z * 1000);
+    const facing = facingRot(c);
+    return [xMm, zMm, kind === 'puff' ? sim.aimPuff(xMm, zMm, facing) : facing];
+  }
+
+  private tryNudge(sim: RunSim, player: number, kind: NudgeKind): void {
+    const [xMm, zMm, rot] = this.nudgeSpot(sim, player, kind);
+    const result = sim.nudge(player, kind, xMm, zMm, rot);
+    if (result !== 'miss' && result !== 'far') return;
+    const target = sim.targetInReach(kind, xMm, zMm, rot);
+    if (result === 'miss' || target) this.showAct(player, kind, rot);
+    if (target) {
+      this.sfx.whistle();
+      this.screens.popup(this.stage.project(add(target, vec(0, 0.6, 0))), '직접은 반칙!');
+    } else if (result === 'far') {
+      this.sfx.place('reject');
+      const head = this.stage.tagPoint(player);
+      if (head) this.screens.popup(head, '연쇄 곁에서만!');
+    }
+  }
+
+  private showAct(player: number, kind: NudgeKind, rot: number): void {
+    this.acting[player] = { kind, left: ACT_SECONDS };
+    const c = this.characters[player];
+    faceToward(c, yawCos(rot), -yawSin(rot));
+    this.sfx.nudge(kind);
+    if (kind === 'stomp') this.stage.impact(-1 - player, vec(c.x, 0.05, c.z), 0.6);
+  }
+
+  private syncLastChance(sim: RunSim): void {
+    const seconds = this.phase === 'action' && sim.lastChance !== null ? Math.ceil(sim.lastChance / TICK_RATE) : 0;
+    if (seconds === this.lastSeconds) return;
+    const open = seconds > 0;
+    const was = this.lastSeconds > 0;
+    this.lastSeconds = seconds;
+    if (open) this.sfx.countdown();
+    if (open === was) return;
+    this.holdTime.fill(0);
+    if (open) this.input.ignoreHeldRun();
+    this.stage.setCameraMode(open ? 'overview' : 'action');
+    this.stage.setBreakMarker(open ? sim.stuckPoint() : null);
+  }
+
+  private setFanSound(on: boolean): void {
+    if (on === this.fanOn) return;
+    this.fanOn = on;
+    if (on) this.sfx.fanStart();
+    else this.sfx.fanStop();
+  }
+
+  private holdGauge(): number {
+    return Math.max(...this.holdTime.slice(0, this.mode)) / HOLD_TO_RUN;
+  }
+
+  private aimOf(sim: RunSim, player: number): Aim {
+    const [xMm, zMm, rot] = this.nudgeSpot(sim, player, 'puff');
+    return { result: sim.checkNudge(player, 'puff', xMm, zMm, rot), rot };
+  }
+
+  private helperViews(sim: RunSim): HelperView[] {
+    if (this.phase !== 'action' || sim.successTick !== null) return [];
+    return this.roster.map(({ devices }, i) => {
+      const on = devices.filter(this.isConnected);
+      const result = this.aims[i]?.result;
+      const state = result === 'frozen' || result === 'used' ? result : on.length === 0 ? 'lost' : result === 'far' ? 'far' : 'near';
+      return { state, keys: [['puff', keyNames(on, 'place')], ['stomp', keyNames(on, 'freeze')]] };
+    });
   }
 
   private handleEvents(sim: RunSim, events: SimEvent[]): void {
@@ -507,11 +658,12 @@ export class Game {
         if (e.strength >= DUST_STRENGTH) this.stage.impact(e.entity, e.position, e.strength);
       } else if (e.type === 'squeak') {
         this.sfx.squeak();
-      } else if (e.type === 'device') {
-        if (e.behavior === 'blower' && !this.fanOn) {
-          this.sfx.fanStart();
-          this.fanOn = true;
-        }
+      } else if (e.type === 'nudge') {
+        this.showAct(e.nudge.player, e.nudge.kind, e.nudge.rot);
+        if (this.phase === 'action' && this.R && this.preRunLayout) this.baseline ??= new RunSim(this.R, this.goal, cloneLayout(this.preRunLayout));
+      } else if (e.type === 'foul') {
+        this.sfx.whistle();
+        this.screens.popup(this.stage.project(add(e.position, vec(0, 0.6, 0))), '부품을 하나는 거쳐야 해요!');
       } else if (e.type === 'activate') {
         const entity = sim.entities[e.entity];
         if (entity.trackable) this.screens.popup(this.stage.project(add(sim.entityPosition(entity), vec(0, 0.7, 0))), '+1');
@@ -524,13 +676,13 @@ export class Game {
     }
   }
 
-  private updateResult(): void {
-    for (let i = 0; i < this.mode; i++) {
-      const intent = this.input.intent(i);
-      if (intent.runPressed) return this.resultContinue();
-      if (intent.action) return this.startReplay();
-      if (intent.cycle) return this.skipGoal();
-    }
+  private updateResult(dt: number): void {
+    const intents = Array.from({ length: this.mode }, (_, i) => this.input.intent(i));
+    const action = this.resultKeys.update(dt, intents, this.outcome?.success === false);
+    this.screens.skipGauge(this.resultKeys.gauge);
+    if (action === 'continue') this.resultContinue();
+    else if (action === 'replay') this.startReplay();
+    else if (action === 'skip') this.skipGoal();
   }
 
   private updateSummary(): void {
@@ -552,10 +704,9 @@ export class Game {
       const show = building && i < this.mode && p && !p.pose;
       this.stage.setGhost(i, show && p.ghost ? p.ghost : null, color);
     });
-    const running = this.phase === 'action' || this.phase === 'replay' || this.phase === 'result';
     const title = this.phase === 'title';
     const views: CharacterView[] = this.characters.map((c, i) => {
-      const spot = title ? TITLE_SPOTS[i] : running ? this.spectators[i] : c;
+      const spot = title ? TITLE_SPOTS[i] : c;
       return {
         x: spot.x,
         z: spot.z,
@@ -587,7 +738,7 @@ export class Game {
 
   private moodOf(player: number): Mood {
     if (this.phase === 'title') return this.hopLeft[player] > 0 ? 'cheer' : 'idle';
-    if (this.phase === 'action' || this.phase === 'replay') return 'watch';
+    if (this.phase === 'action' || this.phase === 'replay') return this.acting[player].kind ?? (this.moving[player] ? 'walk' : 'watch');
     if (this.phase === 'result') return this.outcome?.success ? 'cheer' : 'slump';
     return this.moving[player] ? 'walk' : 'idle';
   }
@@ -639,6 +790,8 @@ export class Game {
         frozen: p.pose,
         selectedPart: p.kind,
         rot: p.rot,
+        nudge: this.aims[i]?.result ?? null,
+        aim: this.aims[i]?.rot ?? null,
         ghost: p.ghost ? { gx: p.ghost.gx, gz: p.ghost.gz, yMm: p.ghost.yMm, valid: p.ghost.valid, state: p.ghost.state, reason: p.ghost.reason } : null,
       })),
       placementCount: this.build.layout.placements.length,
@@ -652,6 +805,8 @@ export class Game {
             stages: sim.stages,
             chain: sim.chain.filter((x) => sim.entities[x.entity].trackable).map((x) => x.label),
             breakPoint: null,
+            nudges: sim.nudges.map((n) => ({ ...n })),
+            lastChance: sim.lastChance,
             hash: null,
             stars: null,
           }
@@ -663,10 +818,13 @@ export class Game {
               stages: o.stages,
               chain: o.chain.filter((x) => x.key !== 'starter').map((x) => x.label),
               breakPoint: o.breakPoint?.label ?? null,
+              nudges: o.nudges.map((n) => ({ ...n })),
+              lastChance: null,
               hash: o.hash,
               stars: this.resultStars,
             }
           : null,
+      resultLock: this.phase === 'result' ? this.resultKeys.lock : 0,
       replay: { ...this.replayState },
       session: {
         totalStars: this.session?.totalStars() ?? 0,

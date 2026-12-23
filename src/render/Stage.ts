@@ -333,7 +333,7 @@ export class Stage {
       const r = body.rotation();
       v.group.position.set(t.x, t.y, t.z);
       v.group.quaternion.set(r.x, r.y, r.z, r.w);
-      if (v.blades && e.deviceOn && !this.reduced) v.blades.rotation.x += dt * FAN_SPIN;
+      if (v.blades && sim.isRunning(e) && !this.reduced) v.blades.rotation.x += dt * FAN_SPIN;
     }
     const candle = sim.entities.find((e) => e.key === 'candle');
     if (candle) {
