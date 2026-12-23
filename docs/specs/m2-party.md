@@ -171,47 +171,47 @@ camera: { mode: string; roomBounds: Bounds; floor: { left: Point; front: Point; 
 - 새 훅은 없습니다. 참가는 실제 키와 모의 패드로 확인합니다. 세션 없이 부른 `setState('goal')`·`setState('build')`는 "혼자 하기" 배정을 쓰고, `loadLayout`은 인원보다 큰 번호의 몸을 거부합니다.
 
 ## 수용 기준 (테스트 이름이나 expect 메시지에 PT 번호를 넣음)
-- [ ] PT-1 하네스 4개가 모두 통과하고 console error·pageerror가 0입니다. 기존 검사는 위 표의 줄만 고칩니다(새 검사를 더하는 것은 괜찮음). `artifacts/m2/`에 `title-joined`, `build-4p`, `frozen-4p`, `result-4p`, `pad-lost` png가 생깁니다.
-- [ ] PT-2 `tests/fixtures/sim-golden.json`에 해법 6개와 빈 배치 3개의 hash·endTick·stages가 있고 `tests/sim/golden.test.ts`가 통과합니다. 값은 첫 커밋에서 잰 것이고 뒤에 고치지 않습니다.
+- [x] PT-1 하네스 4개가 모두 통과하고 console error·pageerror가 0입니다. 기존 검사는 위 표의 줄만 고칩니다(새 검사를 더하는 것은 괜찮음). `artifacts/m2/`에 `title-joined`, `build-4p`, `frozen-4p`, `result-4p`, `pad-lost` png가 생깁니다.
+- [x] PT-2 `tests/fixtures/sim-golden.json`에 해법 6개와 빈 배치 3개의 hash·endTick·stages가 있고 `tests/sim/golden.test.ts`가 통과합니다. 값은 첫 커밋에서 잰 것이고 뒤에 고치지 않습니다.
   - `git log --format=%h -- tests/fixtures/sim-golden.json` 출력이 한 줄이고, `git diff --quiet 77f6cc3 <그 커밋> -- src`의 종료 코드가 0
-- [ ] PT-3 시뮬레이션은 시작 위치만 바뀌었습니다.
+- [x] PT-3 시뮬레이션은 시작 위치만 바뀌었습니다.
   - `git diff --name-only 77f6cc3 -- src/sim` 출력이 `src/sim/data/room.ts` 하나
   - `git diff -U0 77f6cc3 -- src/sim/data/room.ts | grep -E "^[+-][^+-]" | grep -v SPAWNS` 출력 없음
-- [ ] PT-4 굳은 몸 4개 배치(`tests/fixtures/party-layouts.ts`)가 인원 4에서 검증을 통과하고 인원 3에서 거부됩니다. 두 번 돌리거나 `bodies` 순서를 섞어도 hash가 같습니다(`tests/sim/bodies.test.ts`).
-- [ ] PT-5 2절의 두 표와 5절 표의 모든 행에 단위 테스트가 있고 통과합니다(`tests/game/party.test.ts`, `tests/game/input.test.ts`).
-- [ ] PT-6 `[null, pad, null, pad]`에서 `pad1`·`pad3`의 입력만 나오고, 0번에 패드가 생기거나 빠져도 그대로입니다. 1절의 "눌린 채" 규칙 세 가지가 맞습니다(`tests/game/input.test.ts`).
-- [ ] PT-7 7절의 위치 조건이 단위 테스트로 통과합니다(`tests/render/spots.test.ts`, `spectators.test.ts`).
-- [ ] PT-8 네 색이 7절의 색 조건을 충족하고(`palette.test.ts`), `--p1`~`--p4`가 팔레트와 같습니다(visual).
-- [ ] PT-9 시작 화면을 연 직후, 카메라를 기다리지 않고 확인합니다.
+- [x] PT-4 굳은 몸 4개 배치(`tests/fixtures/party-layouts.ts`)가 인원 4에서 검증을 통과하고 인원 3에서 거부됩니다. 두 번 돌리거나 `bodies` 순서를 섞어도 hash가 같습니다(`tests/sim/bodies.test.ts`).
+- [x] PT-5 2절의 두 표와 5절 표의 모든 행에 단위 테스트가 있고 통과합니다(`tests/game/party.test.ts`, `tests/game/input.test.ts`).
+- [x] PT-6 `[null, pad, null, pad]`에서 `pad1`·`pad3`의 입력만 나오고, 0번에 패드가 생기거나 빠져도 그대로입니다. 1절의 "눌린 채" 규칙 세 가지가 맞습니다(`tests/game/input.test.ts`).
+- [x] PT-7 7절의 위치 조건이 단위 테스트로 통과합니다(`tests/render/spots.test.ts`, `spectators.test.ts`).
+- [x] PT-8 네 색이 7절의 색 조건을 충족하고(`palette.test.ts`), `--p1`~`--p4`가 팔레트와 같습니다(visual).
+- [x] PT-9 시작 화면을 연 직후, 카메라를 기다리지 않고 확인합니다.
   - `camera.mode`가 `title`이고 `camera.roomBounds.maxX`가 카드 왼쪽 끝보다 작습니다. 카드의 `scrollHeight`가 `clientHeight` 이하입니다.
   - 자리 칸은 차례로 참가 키, `빈자리` 3개입니다.
   - 캐릭터 4개가 visible·idle입니다. `head.x`가 P1부터 P4까지 60px 이상씩 커지고 모두 카드 왼쪽에 있습니다.
-- [ ] PT-10 `[null, pad, null, pad]`와 실제 키로 참가합니다.
+- [x] PT-10 `[null, pad, null, pad]`와 실제 키로 참가합니다.
   - `F`, 패드 3의 A, `/`, 패드 1의 A 순서로 누르면 `party`가 그 순서입니다. 참가한 캐릭터만 1초 안에 cheer이고 lift 최대가 0.15 이상이며 이름표가 뜹니다.
   - 네 명일 때 패드 0을 연결해 A와 Start를 눌러도 `phase`는 `title`이고 `party`는 그대로입니다.
   - P2가 X를 누르면 뒤 번호가 당겨지고, 다시 A를 누르면 P4가 됩니다.
   - 시작한 뒤 첫 목표 카드에서 X를 누르면 `phase`가 `title`이고 `party` 4명이 그대로입니다. 둘째 목표 카드에서는 X를 눌러도 `goal`에 머뭅니다.
-- [ ] PT-11 4인으로 빌드합니다.
+- [x] PT-11 4인으로 빌드합니다.
   - `F`를 누른 채로 시작하면 떼고 다시 누를 때까지 `placementCount`가 0입니다.
   - 네 명이 동시에 0.3 m 넘게 움직이고, 각자 놓아 `placementCount`가 4 오르고, 각자 굳어 `layout.bodies`의 player가 0~3입니다. 빌드 중에 패드 0을 빼도 나머지의 조작이 그대로입니다.
   - 네 명이 굳고 카메라가 멈춘 뒤, 왼쪽 카드의 오른쪽 위 모서리와 오른쪽 카드의 왼쪽 위 모서리가 `camera.floor`를 이은 선보다 8px 이상 아래입니다. P1·P3 카드는 왼쪽, P2·P4 카드는 오른쪽입니다.
-- [ ] PT-12 4인으로 작동부터 한 판 더까지 갑니다.
+- [x] PT-12 4인으로 작동부터 한 판 더까지 갑니다.
   - 패드 Start를 0.6초 눌러 작동하면 성공하고 `run.hash`가 Node `simulate`와 같습니다.
   - 네 명이 구경한 result에서 head 4개가 화면 안에 있고 결과 카드와 겹치지 않습니다.
   - summary에서 Start로 title에 돌아오면 `party` 4명이 그대로입니다. Start를 누르고 있으면 title에 머물고, 뗐다 누르면 `mode` 4로 goal에 갑니다.
-- [ ] PT-13 키보드 왼쪽, 패드 1, 패드 3의 3인으로 끊김을 확인합니다.
+- [x] PT-13 키보드 왼쪽, 패드 1, 패드 3의 3인으로 끊김을 확인합니다.
   - 스틱을 기울인 채 패드 1을 끊으면 P2가 멈추고 P1·P3은 움직입니다. `party[1].connected`가 false이고, 카드와 이름표에 `연결 끊김`이 보이며, 카드 높이는 2px 넘게 바뀌지 않습니다.
   - A를 누른 채 1번으로 다시 연결하면 `connected`가 true이고, 떼기 전에는 부품이 놓이지 않습니다.
   - 다시 끊고 0번으로 연결해 A를 누르면 `party[1].devices`가 `['pad0']`입니다. 부품은 놓이지 않고 스틱으로 P2가 움직입니다.
   - action에서 끊으면 이름표에 표시되고 result까지 갑니다. title에서 끊으면 `party`가 2명이고 P3이던 패드 3이 P2입니다.
-- [ ] PT-14 키 안내: 위 3인의 타이머 문구와 계속 버튼에 `Space`와 `Start`가 있고 `Enter`가 없습니다. 4인에는 셋 다 있습니다. `grep -rn "p2-key" src` 출력이 없습니다.
-- [ ] PT-15 이름표: 2인 이상의 build·action·result에서 캐릭터와 굳은 몸마다 하나씩 있고, 1인 build에는 없습니다. 글자 대비가 4.5 이상이고 아래 끝이 `art.characters[i].head.y`보다 위입니다. 안전모를 가리지 않는지는 `frozen-4p.png`로 봅니다. 배치를 바꾼 프레임에 바로 작동해도, 넘어진 몸의 `head`가 따로 바꿨을 때와 1px 안에서 같습니다.
-- [ ] PT-16 빠른 시작: 참가한 사람이 있을 때 "둘이 하기"를 클릭하면 `mode`가 2이고 `party`의 기기가 `kb-left`·`pad0`, `kb-right`·`pad1`입니다. 키보드만 쓰고 title로 돌아오면 `kb-left`, `kb-right`만 남습니다.
-- [ ] PT-17 그리기 예산: visual 스트레스(부품 15개 + 구경하는 4명)에서 calls ≤ 280, triangles ≤ 750,000이고, 4인 한 판의 작동 표본에서 calls ≤ 300입니다.
-- [ ] PT-18 새 브라우저 테스트 2개의 제한 시간 합이 60초 이하입니다(`test.setTimeout` 40초와 20초).
-- [ ] PT-19 금지와 잔재: `git diff --quiet 77f6cc3 -- package.json package-lock.json` 종료 코드가 0입니다. AP-5의 세 명령, AP-16의 파일 확장자 검사, AP-17의 주석 규칙, M1 AC-7이 그대로 통과합니다(비교 기준만 `77f6cc3`).
+- [x] PT-14 키 안내: 위 3인의 타이머 문구와 계속 버튼에 `Space`와 `Start`가 있고 `Enter`가 없습니다. 4인에는 셋 다 있습니다. `grep -rn "p2-key" src` 출력이 없습니다.
+- [x] PT-15 이름표: 2인 이상의 build·action·result에서 캐릭터와 굳은 몸마다 하나씩 있고, 1인 build에는 없습니다. 글자 대비가 4.5 이상이고 아래 끝이 `art.characters[i].head.y`보다 위입니다. 안전모를 가리지 않는지는 `frozen-4p.png`로 봅니다. 배치를 바꾼 프레임에 바로 작동해도, 넘어진 몸의 `head`가 따로 바꿨을 때와 1px 안에서 같습니다.
+- [x] PT-16 빠른 시작: 참가한 사람이 있을 때 "둘이 하기"를 클릭하면 `mode`가 2이고 `party`의 기기가 `kb-left`·`pad0`, `kb-right`·`pad1`입니다. 키보드만 쓰고 title로 돌아오면 `kb-left`, `kb-right`만 남습니다.
+- [x] PT-17 그리기 예산: visual 스트레스(부품 15개 + 구경하는 4명)에서 calls ≤ 280, triangles ≤ 750,000이고, 4인 한 판의 작동 표본에서 calls ≤ 300입니다.
+- [x] PT-18 새 브라우저 테스트 2개의 제한 시간 합이 60초 이하입니다(`test.setTimeout` 40초와 20초).
+- [x] PT-19 금지와 잔재: `git diff --quiet 77f6cc3 -- package.json package-lock.json` 종료 코드가 0입니다. AP-5의 세 명령, AP-16의 파일 확장자 검사, AP-17의 주석 규칙, M1 AC-7이 그대로 통과합니다(비교 기준만 `77f6cc3`).
   - `grep -rnE "i < 2\b|\[(null, null|false, false)\]" src/game src/input src/render/Stage.ts` 출력 없음
-- [ ] PT-20 README에 1~4인 조작표, 참가·나가기·시작 키, 소리가 안 날 때 창을 클릭하라는 안내, 잘못 시작했을 때 첫 목표 카드에서 돌아가는 방법, 3~4인 플레이테스트 방법이 있습니다. `grep -n "스틱 좌우" README.md` 출력이 없습니다.
+- [x] PT-20 README에 1~4인 조작표, 참가·나가기·시작 키, 소리가 안 날 때 창을 클릭하라는 안내, 잘못 시작했을 때 첫 목표 카드에서 돌아가는 방법, 3~4인 플레이테스트 방법이 있습니다. `grep -n "스틱 좌우" README.md` 출력이 없습니다.
 
 ## 자동 테스트 계획
 | 실행 | 테스트 | 확인하는 것 |
