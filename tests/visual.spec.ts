@@ -2,13 +2,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
-import { PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from '../src/render/palette';
+import { CLIP_COLORS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from '../src/render/palette';
 import baseline from './fixtures/art-baseline.json' with { type: 'json' };
 import { FOUR_SPECTATORS } from './fixtures/party-layouts';
 import { artMetrics, captureCanvas, pageLumaMean } from './helpers/art-metrics';
 import { collectErrors, diag, enterBuild, joinParty, loadLayout, openGame, sampleDiag, waitPhase } from './helpers/game';
 import { installPads } from './helpers/pads';
-import { cssColor } from './helpers/ui-contrast';
+import { colorHex, cssColor } from './helpers/ui-contrast';
 
 type CanvasSample = {
   ok: boolean;
@@ -116,6 +116,9 @@ test('AP-4·AP-5·AP-15 화면이 밝고 선명하고, 화면 색이 팔레트�
   expect(await cssColor(page, '--bg'), 'AP-5 --bg').toBe(SCENE_COLORS.background);
   for (const [i, color] of PLAYER_COLORS.entries()) expect(await cssColor(page, `--p${i + 1}`), `AP-5·PT-8 --p${i + 1}`).toBe(color);
   expect(await cssColor(page, '--glow'), '+1 팝업 색').toBe(STATUS_COLORS.glow);
+  for (const name of ['ink', 'muted', 'ok', 'danger', 'gold'] as const) expect(await cssColor(page, `--${name}`), `CL-13 클립의 ${name}`).toBe(CLIP_COLORS[name]);
+  await page.locator('.big-stars').evaluate((node) => node.insertAdjacentHTML('beforeend', '<span class="off"></span>'));
+  for (const [selector, color] of [['.help-line', CLIP_COLORS.help], ['.float-label.zzz', CLIP_COLORS.sleep], ['.big-stars .off', CLIP_COLORS.noStar]]) expect(await colorHex(page, selector), `CL-13 ${selector}`).toBe(color);
   expect(await page.locator('meta[name="theme-color"]').getAttribute('content'), 'AP-15 theme-color').toBe(SCENE_COLORS.background);
   await enterBuild(page, 1);
   await page.waitForTimeout(1200);

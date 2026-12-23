@@ -96,6 +96,11 @@ describe('CL-8 작동 부분의 글자', () => {
     expect(fixed).toHaveLength(5);
     fixed.forEach((a, i) => fixed.slice(i + 1).forEach((b) => expect(overlap(a, b), `${a.runs[0].text} ${b.runs[0].text}`).toBe(false)));
   });
+
+  test('할아버지의 소리는 다른 판에 가려지면 뺀다', () => {
+    const at = (x: number, y: number) => texts(layout({ calls: [{ player: 1, label: '입김' }], grandpa: { x, y, awake: false } })).some((t) => t.text === 'Zzz');
+    expect([at(900, 300), at(600, 590), at(100, 60)]).toEqual([true, false, false]);
+  });
 });
 
 describe('CL-8 마무리 카드', () => {

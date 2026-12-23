@@ -1,4 +1,4 @@
-// 플레이 테스트 (2인·4인 실제 입력, 모의 패드와 끊김, 세 목표 완주, 실패와 수리, 작동 중 개입과 마지막 기회, 리플레이 해시, 캐릭터 반응·연출·글자 대비)
+// 플레이 테스트 (2인·4인 실제 입력, 모의 패드와 끊김, 세 목표 완주, 실패와 수리, 작동 중 개입과 마지막 기회, 리플레이 해시, 클립 저장, 캐릭터 반응·연출·글자 대비)
 import { expect, test, type Page } from '@playwright/test';
 import type { DeviceId } from '../src/input/devices';
 import { SCENE_COLORS } from '../src/render/palette';
@@ -9,6 +9,7 @@ import { simulate, type RunOutcome } from '../src/sim/run';
 import { M1_SOLUTIONS } from './fixtures/m1-solutions';
 import { RESCUES } from './fixtures/m2-rescues';
 import { FOUR_BODIES } from './fixtures/party-layouts';
+import { changedShare, colorsIn, openClip, watchClip, type ClipSample } from './helpers/clip';
 import { closeup, collectErrors, diag, enterBuild, hold, joinParty, loadLayout, openGame, recordRuns, runLog, sampleDiag, settleCamera, waitPhase, type Diag } from './helpers/game';
 import { installPads, setPad, tapPad, tapTogether, waitFrames, walkPad } from './helpers/pads';
 import { colorHex, contrastOf, cssColor } from './helpers/ui-contrast';
@@ -202,6 +203,13 @@ async function clickSkipWhileLocked(page: Page): Promise<{ lock: number; ticks: 
 
 function expectSameRun(d: Diag, node: RunOutcome, message: string): void {
   expect(d.run, message).toMatchObject({ hash: node.hash, tick: node.endTick, stages: node.stages, success: node.success, nudges: node.nudges });
+}
+
+function expectUncovered(sample: ClipSample, point: { x: number; y: number } | null, message: string): void {
+  if (!point) throw new Error(message);
+  expect(point.x >= 0 && point.x <= 1280 && point.y >= 0 && point.y <= 720, `${message}: 화면 안 ${JSON.stringify(point)}`).toBe(true);
+  const under = sample.clip.texts.filter((t) => t.size > 36 && point.x > t.x - 24 && point.x < t.x + t.width + 24 && point.y > t.y - 12 && point.y < t.y + t.height + 12);
+  expect(under.map((t) => t.text), `${message}: 글자 판에 가리지 않음`).toEqual([]);
 }
 
 test.setTimeout(300_000);
@@ -1013,5 +1021,173 @@ test('IV-12·IV-13 마지막 기회를 그만두고, 모두 굳으면 건너뛰�
   await shot(page, 'nudge-result', PARTY);
   const calls = Math.max(...(await runLog(page)).map((s) => s.calls));
   expect(calls, 'IV-13 draw calls').toBeLessThanOrEqual(300);
+  expect(errors).toEqual([]);
+});
+
+test('CL-4~CL-9·CL-12 살린 작동을 클립으로 저장하면 누가 무엇을 해서 어떻게 끝났는지 영상에 담긴다', async ({ page }) => {
+  test.setTimeout(25_000);
+  const errors = collectErrors(page);
+  const requests: string[] = [];
+  page.on('request', (r) => requests.push(r.url()));
+  await installPads(page);
+  await openGame(page);
+  await joinParty(page, ['kb-left', 'pad0']);
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  await startRun(page, rescue('puff'), 8);
+  await waitLastChance(page);
+  await walkPad(page, 0, 1, [[-1.7, -1.2], [-0.55, -1.8]]);
+  await tapPad(page, 0, 'a');
+  await setSpeed(page, 8);
+  await waitPhase(page, 'result');
+  const saved = await diag(page);
+  expect(saved.run, '입김으로 살린 작동').toMatchObject({ success: true, nudges: [{ player: 1, kind: 'puff' }] });
+  await expect(page.locator('.help-line')).toHaveText('P2의 입김이 살렸어요!');
+  await setSpeed(page, 1);
+
+  const button = page.locator('#screen-result [data-act="clip"]');
+  await expect(button.locator('kbd'), 'CL-4 참가한 기기의 키').toHaveText(['C', 'Y']);
+  const earlier = requests.length;
+  const [download, samples] = await Promise.all([page.waitForEvent('download'), watchClip(page), button.click()]);
+  await waitPhase(page, 'result');
+  const after = await diag(page);
+  expect(requests.slice(earlier).filter((url) => !url.startsWith('blob:')), 'CL-12 클립을 만드는 동안의 요청').toEqual([]);
+  expect(after.clip, 'CL-9 다시 돌린 작동').toMatchObject({ hash: saved.run?.hash, matches: true, saved: 1, problem: null, sound: true });
+  expect(after.run?.hash, 'CL-9 Node에서 다시 돌린 것과 같음').toBe(simulate(await loadRapier(), GOALS[0], rescue('puff'), { nudges: saved.run?.nudges }).hash);
+  expect(after.players.map((p) => p.position), '클립 뒤에도 마지막에 선 자리').toEqual(saved.players.map((p) => p.position));
+
+  const file = await openClip(page, download);
+  await expect(page.locator('.clip-note'), 'CL-5 결과 카드의 파일 이름').toHaveText(`저장했어요: ${file.name}`);
+  expect(file.name).toMatch(/^인간장치_촛불끄기_성공_\d{4}-\d{6}\.(mp4|webm)$/);
+  expect([file.width, file.height], 'CL-5 크기').toEqual([1280, 720]);
+  expect(Math.abs(file.seconds - after.clip.seconds), `CL-5 길이 ${file.seconds} ${after.clip.seconds}`).toBeLessThanOrEqual(0.3);
+  expect(file.bytes.length, 'CL-5 용량').toBeLessThanOrEqual(10_000_000);
+  if (file.name.endsWith('mp4')) expect(file.bytes.toString('latin1', 4, 8), 'CL-5 mp4 머리').toBe('ftyp');
+  else expect(file.bytes.toString('hex', 0, 4), 'CL-5 webm 머리').toBe('1a45dfa3');
+
+  const says = (s: ClipSample, text: string) => s.clip.texts.some((t) => t.text === text);
+  const helping = samples.filter((s) => says(s, 'P2 입김!'));
+  const winning = samples.find((s) => s.success) as ClipSample;
+  const ending = samples.filter((s) => s.clip.state === 'card' && says(s, '성공!'));
+  expect([helping.length, ending.length].every((n) => n > 60), 'CL-8 개입 문구와 카드가 1초 넘게 보임').toBe(true);
+  expect(ending.at(-1)?.clip.texts.map((t) => t.text), 'CL-8 카드').toEqual(expect.arrayContaining(['성공!', 'P2의 입김이 살렸어요!', '연쇄 1단계', '인간 장치']));
+  expectUncovered(helping[10], helping[10].heads[1], 'CL-6 개입한 P2의 머리');
+  expectUncovered(winning, winning.clip.target, 'CL-6 성공한 순간의 촛불');
+  expect(ending.at(-1)?.roomRight ?? 0, 'CL-6 방이 카드 왼쪽에 들어옴').toBeLessThan(656);
+  expect(Math.max(...samples.map((s) => s.calls)), 'CL-6 그리기').toBeLessThanOrEqual(300);
+  for (const t of samples.flatMap((s) => s.clip.texts)) expect(t.x >= 0 && t.y >= 0 && t.x + t.width <= 1280 && t.y + t.height <= 720, `CL-8 화면 안 ${JSON.stringify(t)}`).toBe(true);
+
+  const cardAt = ending[0].clip.seconds;
+  const help = await file.picture(helping[30].clip.seconds, `${PARTY}/clip-nudge`);
+  const win = await file.picture(winning.clip.seconds + 0.3, `${PARTY}/clip-win`);
+  const card = await file.picture(cardAt + 1.4, `${PARTY}/clip-card`);
+  for (const [name, png] of [['개입', help], ['성공', win]] as const) expect(colorsIn(png, 440, 210, 400, 300), `CL-6 ${name} 그림`).toBeGreaterThanOrEqual(16);
+  expect(colorsIn(card, 0, 60, 620, 600), 'CL-6 마무리 그림').toBeGreaterThanOrEqual(16);
+  expect(changedShare(help, win), 'CL-6 개입과 성공 그림이 다름').toBeGreaterThan(0.01);
+  expect(changedShare(win, card), 'CL-6 성공과 마무리 그림이 다름').toBeGreaterThan(0.1);
+  expect(await file.loudest(0, cardAt), 'CL-7 작동 부분의 소리').toBeGreaterThanOrEqual(0.01);
+  expect(await file.loudest(cardAt, file.seconds), 'CL-7 마무리의 소리').toBeGreaterThanOrEqual(0.01);
+  await file.close();
+  const home = new URL(page.url()).origin;
+  expect(requests.filter((url) => !/^(blob|data):/.test(url) && new URL(url).origin !== home), 'CL-12 밖으로 나간 요청').toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('CL-4·CL-5·CL-7·CL-9~CL-11 패드로만 실패한 작동을 저장하고, 그만두거나 화면이 숨으면 파일이 없다', async ({ page }) => {
+  test.setTimeout(15_000);
+  const errors = collectErrors(page);
+  const downloads: string[] = [];
+  page.on('download', (d) => downloads.push(d.suggestedFilename()));
+  await installPads(page);
+  await openGame(page);
+  await joinParty(page, ['pad0']);
+  await tapPad(page, 0, 'start');
+  await waitPhase(page, 'goal');
+  await tapPad(page, 0, 'start');
+  await waitPhase(page, 'build');
+  const before = await diag(page);
+  await page.evaluate(() => {
+    const original = MediaRecorder.isTypeSupported;
+    MediaRecorder.isTypeSupported = () => false;
+    (window as unknown as { __allowClips: () => void }).__allowClips = () => {
+      MediaRecorder.isTypeSupported = original;
+    };
+  });
+  await startRun(page, { placements: [], bodies: [] }, 8);
+  await waitPhase(page, 'result');
+  const button = page.locator('#screen-result [data-act="clip"]');
+  const note = page.locator('.clip-note');
+  await expect(button, 'CL-4 되는 형식이 없음').toBeHidden();
+  await expect(note).toHaveText('이 브라우저에서는 클립을 저장할 수 없어요');
+  await tapPad(page, 0, 'y');
+  const failed = await diag(page);
+  expect(failed, 'CL-4 형식이 없으면 키도 무시').toMatchObject({ phase: 'result', clip: { state: 'idle', format: null }, run: { success: false } });
+  await page.evaluate(() => (window as unknown as { __allowClips: () => void }).__allowClips());
+  await tapPad(page, 0, 'a');
+  await waitPhase(page, 'replay');
+  await tapPad(page, 0, 'start');
+  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.resultLock ?? 0) > 0);
+  await tapPad(page, 0, 'y');
+  expect((await diag(page)).phase, 'CL-4 잠금 중에 누른 키는 무시').toBe('result');
+  await waitPhase(page, 'result');
+  await expect(button).toBeVisible();
+
+  const rolling = () => page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.clip.state === 'run');
+  const expectNoFile = async (problem: string, text: string) => {
+    await waitPhase(page, 'result');
+    const d = await diag(page);
+    expect(d.clip, `CL-10 ${problem}`).toMatchObject({ state: 'idle', problem, saved: 0, matches: true });
+    expect([d.run?.hash, d.run?.breakPoint, d.players[0].position], `CL-10 ${problem} 뒤의 결과`).toEqual([failed.run?.hash, failed.run?.breakPoint, failed.players[0].position]);
+    await expect(note).toHaveText(text);
+    await expect(page.locator('.float-label.break')).toBeVisible();
+  };
+  await tapPad(page, 0, 'y');
+  await rolling();
+  await expect(page.locator('#hud-clip')).toContainText('그만두기');
+  await tapPad(page, 0, 'start');
+  await expectNoFile('cancelled', '클립 저장을 그만뒀어요');
+  await tapPad(page, 0, 'y');
+  await rolling();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete (document as unknown as { hidden?: boolean }).hidden;
+  });
+  await expectNoFile('hidden', '화면이 멈춰서 저장하지 못했어요');
+
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await setSpeed(page, 4);
+  const waiting = page.waitForEvent('download');
+  const watching = watchClip(page);
+  await tapPad(page, 0, 'y');
+  await rolling();
+  await tapPad(page, 0, 'y');
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await setPad(page, 0, { connected: false });
+  const [download, samples] = await Promise.all([waiting, watching]);
+  await waitPhase(page, 'result');
+  const after = await diag(page);
+  expect(after.clip, 'CL-9 실패한 작동의 클립').toMatchObject({ hash: failed.run?.hash, matches: true, saved: 1, sound: false, problem: null });
+  expect(after.canvas, 'CL-11 창 크기로 되돌아옴').toMatchObject({ clientWidth: 1100, clientHeight: 800, width: 1100, height: 800 });
+  const file = await openClip(page, download);
+  expect([file.width, file.height], 'CL-11 창 크기와 상관없음').toEqual([1280, 720]);
+  expect(file.name).toContain('_촛불끄기_실패_');
+  expect(file.bytes.includes('mp4a') || file.bytes.includes('A_OPUS'), 'CL-7 소리 트랙이 없음').toBe(false);
+  await expect(note).toHaveText(`저장했어요: ${file.name} · 소리 없이 저장했어요. 창을 한 번 클릭하면 다음부터 소리가 들어가요`);
+  const cardAt = samples.find((s) => s.clip.texts.some((t) => t.text === '실패…'))?.clip.seconds ?? 0;
+  const fail = await file.picture(cardAt + 1.4, `${PARTY}/clip-fail`);
+  expect(colorsIn(fail, 0, 60, 620, 600), 'CL-6 실패한 마무리 그림').toBeGreaterThanOrEqual(16);
+  expect(samples.at(-1)?.clip.texts.map((t) => t.text), 'CL-8 실패한 카드').toEqual(expect.arrayContaining(['실패…', '여기서 끊겼어요', '인간 장치']));
+  await file.close();
+  await setPad(page, 0, { connected: true });
+  await waitFrames(page);
+  await tapPad(page, 0, 'start');
+  await waitPhase(page, 'repair');
+  const repair = await diag(page);
+  expect([repair.layout, repair.players[0].position], 'CL-11 수리하면 작동 전과 같음').toEqual([before.layout, before.players[0].position]);
+  await expect(note).toBeHidden();
+  expect(downloads, 'CL-10 파일은 하나').toEqual([file.name]);
   expect(errors).toEqual([]);
 });

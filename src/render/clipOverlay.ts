@@ -148,24 +148,28 @@ export function layoutClip(view: ClipView, measure: Measure): Plate[] {
     const mark = plateOf([{ text: '여기서 끊겼어요', size: 44, color: white }], measure, danger);
     return [put(mark, view.stuck.x - mark.width / 2, view.stuck.y - mark.height / 2, CLIP_CARD.x), card];
   }
-  const plates = nameTags(view.heads, measure);
-  if (onScreen(view.grandpa)) {
-    const { x, y, awake } = view.grandpa;
-    const sound = awake ? plateOf([{ text: '!', size: 44, color: white }], measure, danger) : plateOf([{ text: 'Zzz', size: 44, color: sleep }], measure);
-    plates.push(put(sound, x - sound.width / 2, y - sound.height / 2));
-  }
   const goal = plateOf([{ text: `목표: ${view.goal}`, size: 48, color: ink }], measure);
   const count = plateOf([{ text: '연쇄', size: 44, color: muted }, { text: String(view.stages), size: 72, color: ink }, { text: '단계', size: 44, color: muted }], measure);
   const name = plateOf([{ text: GAME_NAME, size: 44, color: ink }], measure);
-  plates.push(put(goal, EDGE, EDGE), put(count, CLIP_SIZE.width - EDGE - count.width, EDGE), put(name, EDGE, CLIP_SIZE.height - EDGE - name.height));
   const calls = [...view.calls]
     .sort((a, b) => a.player - b.player)
     .map(({ player, label }) => plateOf([{ text: `P${player + 1} ${label}!`, size: 64, color: ink }], measure, white, PLAYER_COLORS[player]));
-  calls.forEach((call, i) => {
-    const below = calls.length - i;
-    plates.push(put(call, (CLIP_SIZE.width - call.width) / 2, CLIP_SIZE.height - EDGE - call.height * below - STACK_GAP * (below - 1)));
-  });
-  return plates;
+  const plates = [
+    put(goal, EDGE, EDGE),
+    put(count, CLIP_SIZE.width - EDGE - count.width, EDGE),
+    put(name, EDGE, CLIP_SIZE.height - EDGE - name.height),
+    ...calls.map((call, i) => {
+      const below = calls.length - i;
+      return put(call, (CLIP_SIZE.width - call.width) / 2, CLIP_SIZE.height - EDGE - call.height * below - STACK_GAP * (below - 1));
+    }),
+  ];
+  if (onScreen(view.grandpa)) {
+    const { x, y, awake } = view.grandpa;
+    const plate = awake ? plateOf([{ text: '!', size: 44, color: white }], measure, danger) : plateOf([{ text: 'Zzz', size: 44, color: sleep }], measure);
+    const sound = put(plate, x - plate.width / 2, y - plate.height / 2);
+    if (!plates.some((p) => overlaps(p, sound))) plates.unshift(sound);
+  }
+  return [...nameTags(view.heads, measure), ...plates];
 }
 
 export function fitClip(points: Point[], pixels: number): Point & { zoom: number } {
