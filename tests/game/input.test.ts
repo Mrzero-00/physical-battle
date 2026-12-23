@@ -6,6 +6,8 @@ import { Input, type PadLike } from '../../src/input/Input';
 const A = 0;
 const X = 2;
 const START = 9;
+const RIGHT = 15;
+const IDLE = { moveX: 0, moveY: 0, action: false, rotLeft: false, rotRight: false, cycle: false, freeze: false, runHeld: false, runPressed: false };
 
 type Handler = (event: { code: string; repeat: boolean; preventDefault: () => void }) => void;
 
@@ -91,23 +93,23 @@ describe('PT-6 패드 번호', () => {
 
 describe('PT-6 눌린 채 넘어온 버튼', () => {
   test('단계가 바뀔 때 눌려 있던 키와 버튼은 여섯 기기 모두 뗄 때까지 무시한다', () => {
-    const keys = { 'kb-left': 'KeyF', 'kb-right': 'Slash' } as const;
-    for (const i of [0, 1, 2, 3]) plug(i, [A, START]);
-    for (const code of Object.values(keys)) keyboard.down(code);
-    input.update();
-    for (const d of DEVICE_ORDER) expect(input.device(d).action, d).toBe(true);
+    const codes = ['KeyF', 'KeyD', 'Space', 'Slash', 'ArrowRight', 'Enter'];
+    const press = (down: boolean) => {
+      for (const code of codes) keyboard[down ? 'down' : 'up'](code);
+      for (const i of [0, 1, 2, 3]) plug(i, down ? [A, START, RIGHT] : []);
+      input.update();
+    };
+    const all = { ...IDLE, moveX: 1, action: true, runHeld: true, runPressed: true };
+    press(true);
+    for (const d of DEVICE_ORDER) expect(input.device(d), d).toEqual(all);
     input.resetHeld();
     for (let i = 0; i < 3; i++) {
       input.update();
-      for (const d of DEVICE_ORDER) expect(input.device(d), d).toMatchObject({ action: false, runHeld: false, runPressed: false });
+      for (const d of DEVICE_ORDER) expect(input.device(d), `${d} 누르고 있음`).toEqual(IDLE);
     }
-    for (const code of Object.values(keys)) keyboard.up(code);
-    for (const pad of pads) if (pad) for (const b of pad.buttons) b.pressed = false;
-    input.update();
-    for (const code of Object.values(keys)) keyboard.down(code);
-    for (const pad of pads) if (pad) pad.buttons[A].pressed = true;
-    input.update();
-    for (const d of DEVICE_ORDER) expect(input.device(d).action, `${d} 다시 누름`).toBe(true);
+    press(false);
+    press(true);
+    for (const d of DEVICE_ORDER) expect(input.device(d), `${d} 다시 누름`).toEqual(all);
   });
 
   test('명단에 없는 패드가 눌린 채 나타나면 새로 누른 것으로 본다', () => {
@@ -157,6 +159,19 @@ describe('PT-6 눌린 채 넘어온 버튼', () => {
 });
 
 describe('PT-5 명단에 따른 입력', () => {
+  test('끊긴 프레임부터 기울이던 스틱과 누르던 Start가 풀린다', () => {
+    const pad = plug(1);
+    pad.axes = [1, 0, 0, 0];
+    input.setRoster([['kb-left'], ['pad1']]);
+    input.update();
+    pad.buttons[START].pressed = true;
+    input.update();
+    expect(input.intent(1)).toMatchObject({ moveX: 1, runHeld: true, runPressed: true });
+    pads[1] = null;
+    input.update();
+    expect(input.intent(1)).toEqual(IDLE);
+  });
+
   test('명단에 없는 기기의 입력은 플레이어에게 가지 않는다', () => {
     input.setRoster([['kb-left']]);
     keyboard.down('Slash');
