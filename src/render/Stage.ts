@@ -135,6 +135,7 @@ export class Stage {
   private readonly lastImpact = new Map<number, number>();
   private views: CharacterView[] = [];
   private poses: (THREE.Object3D | null)[] = [null, null];
+  private layoutPoses: (THREE.Object3D | null)[] = [null, null];
   private runVisuals: RunVisual[] = [];
   private starterGroup: THREE.Group | null = null;
   private overviewTarget = BASE_TARGET.clone();
@@ -248,13 +249,14 @@ export class Stage {
 
   setLayout(layout: Layout): void {
     this.layoutRoot.clear();
-    this.poses = [null, null];
+    this.layoutPoses = [null, null];
     for (const p of layout.placements) this.layoutRoot.add(solidGroup(PARTS[p.kind], partStyle(p.kind), gridPosition(p.gx, p.gz, p.yMm), p.rot));
     for (const b of layout.bodies) {
       const group = solidGroup(POSES[b.pose], poseStyle(b.pose, b.player), gridPosition(b.gx, b.gz, b.yMm), b.rot);
-      this.poses[b.player] = group;
+      this.layoutPoses[b.player] = group;
       this.layoutRoot.add(group);
     }
+    this.poses = [...this.layoutPoses];
   }
 
   setGhost(player: number, view: GhostView | null, color: string): void {
@@ -332,6 +334,7 @@ export class Stage {
   stopRun(): void {
     this.runRoot.clear();
     this.runVisuals = [];
+    this.poses = [...this.layoutPoses];
     this.layoutRoot.visible = true;
     if (this.starterGroup) this.starterGroup.visible = true;
     const c = PROPS.candle;

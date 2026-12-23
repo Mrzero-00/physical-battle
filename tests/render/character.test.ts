@@ -80,6 +80,26 @@ describe('AP-9 캐릭터와 포즈', () => {
     expect(slump.squash[slump.squash.length - 1]).toBeLessThanOrEqual(0.92);
   });
 
+  test('AP-10 가만히 있다가 한 번 누르면 이동 방향으로 끝까지 돌고, 잠시 뒤 다시 카메라를 본다', () => {
+    const rig = new CharacterRig(PLAYER_COLORS[0], 6);
+    const step = (seconds: number, interacted = false) => {
+      for (let t = 0; t < seconds - 1e-6; t += 1 / 60) rig.update({ mood: 'idle', dt: 1 / 60, moveYaw: 1.6, cameraYaw: -0.9, interacted, focus: null, reduced: false });
+    };
+    const toward = (yaw: number) => {
+      const dir = rig.direction();
+      return dir.x * Math.cos(yaw) - dir.z * Math.sin(yaw);
+    };
+    step(2);
+    expect(toward(-0.9)).toBeGreaterThan(0.95);
+    step(1 / 60, true);
+    step(0.3);
+    expect(toward(1.6), '누른 뒤 0.3초').toBeGreaterThanOrEqual(0.9);
+    step(0.4);
+    expect(toward(1.6), '0.8초까지 유지').toBeGreaterThanOrEqual(0.9);
+    step(0.6);
+    expect(toward(-0.9), '다시 카메라').toBeGreaterThanOrEqual(0.7);
+  });
+
   test('줄인 움직임이면 멈춰 있고, 가만히 있으면 카메라를 보며 깜빡인다', () => {
     const reduced = new CharacterRig(PLAYER_COLORS[0], 4);
     const still = run(reduced, 'walk', 1, true);

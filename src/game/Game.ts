@@ -363,7 +363,7 @@ export class Game {
       const c = this.characters[i];
       const p = this.build.players[i];
       this.moving[i] = !p.pose && moveCharacter(c, intent, dt, this.obstacles);
-      this.touched[i] = this.moving[i] || intent.action || intent.rotLeft || intent.rotRight || intent.cycle;
+      this.touched[i] = this.moving[i] || intent.action || intent.rotLeft || intent.rotRight || intent.cycle || intent.freeze;
       if (intent.rotLeft) this.build.rotate(i, -1);
       if (intent.rotRight) this.build.rotate(i, 1);
       if (intent.cycle) this.build.cycle(i);

@@ -140,7 +140,7 @@ export class CharacterRig {
   private readonly random: () => number;
   private time = 0;
   private phase = 0;
-  private idleTime = 0;
+  private faceMoveLeft = 0;
   private nextBlink: number;
   private blinkLeft = 0;
   private started = false;
@@ -162,7 +162,7 @@ export class CharacterRig {
 
   reset(yaw: number): void {
     this.yaw = yaw;
-    this.idleTime = 0;
+    this.faceMoveLeft = 0;
     this.started = true;
   }
 
@@ -172,7 +172,6 @@ export class CharacterRig {
     if (mood !== this.mood) {
       this.mood = mood;
       this.phase = 0;
-      this.idleTime = 0;
     }
     if (!reduced) this.time += dt;
     this.updateYaw(input);
@@ -278,19 +277,16 @@ export class CharacterRig {
   }
 
   private updateYaw(input: CharacterInput): void {
-    const moving = input.mood === 'walk' || input.interacted;
-    if (moving) this.idleTime = 0;
-    else this.idleTime += input.dt;
-    let desired = this.yaw;
-    let rate = TURN_FAST;
-    if (moving) desired = input.moveYaw;
-    else if (input.mood === 'watch' && input.focus) {
+    const acting = input.mood === 'walk' || input.interacted;
+    this.faceMoveLeft = acting ? IDLE_DELAY : Math.max(0, this.faceMoveLeft - input.dt);
+    let desired = input.cameraYaw;
+    let rate = TURN_IDLE;
+    if (acting || (input.mood === 'idle' && this.faceMoveLeft > 0)) {
+      desired = input.moveYaw;
+      rate = TURN_FAST;
+    } else if (input.mood === 'watch' && input.focus) {
       const toFocus = Math.atan2(-(input.focus.z - this.root.position.z), input.focus.x - this.root.position.x);
       desired = input.cameraYaw + Math.max(-WATCH_TURN, Math.min(WATCH_TURN, wrap(toFocus - input.cameraYaw)));
-      rate = TURN_IDLE;
-    } else if (input.mood === 'cheer' || input.mood === 'slump' || this.idleTime > IDLE_DELAY) {
-      desired = input.cameraYaw;
-      rate = TURN_IDLE;
     }
     if (input.reduced) {
       this.yaw = desired;

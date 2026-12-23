@@ -352,6 +352,13 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
   expect(spot(rested), 'AP-10 고스트는 그대로').toEqual(spot(stopped));
   await closeup(page, `${ART}/faces.png`, [0, 1], 900, 660);
 
+  for (const key of ['KeyF', 'KeyE', 'KeyR']) {
+    await expect.poll(async () => (await diag(page)).art.characters[0].faceCamera, { message: `AP-10 ${key} 전에 카메라 보기` }).toBeGreaterThanOrEqual(0.9);
+    await page.keyboard.press(key);
+    const turned = await sampleDiag(page, 300, 30);
+    expect(turned[turned.length - 1].d.art.characters[0].faceMove, `AP-10 ${key} 뒤 이동 방향`).toBeGreaterThanOrEqual(0.9);
+  }
+
   await page.waitForTimeout(Math.max(0, 8000 - (Date.now() - started)));
   for (const c of (await diag(page)).art.characters) {
     expect(c.visible).toBe(true);
@@ -360,5 +367,22 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
   await loadLayout(page, POSE_PAIR);
   await expect.poll(async () => (await diag(page)).art.characters.map((c) => c.frozen)).toEqual([true, true]);
   await closeup(page, `${ART}/poses.png`, [0, 1], 800, 450);
+
+  const winning = solution('candle_out', 3);
+  await loadLayout(page, { ...winning, placements: winning.placements.filter((p) => p.kind !== 'fan') });
+  const built = await settleCamera(page);
+  await page.evaluate(() => {
+    window.__THREE_GAME_TEST_HOOKS__?.setTimeScale(8);
+    window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0);
+  });
+  await waitPhase(page, 'result');
+  expect((await diag(page)).run, '도미노에 맞은 굳은 몸이 쓰러짐').toMatchObject({ success: false, chain: expect.arrayContaining([expect.stringContaining('P1')]) });
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'repair');
+  const repaired = await settleCamera(page);
+  expect(repaired.art.characters[0].frozen).toBe(true);
+  const [from, to] = [built, repaired].map((d) => d.art.characters[0].head);
+  if (!from || !to) throw new Error('missing head');
+  expect(Math.hypot(to.x - from.x, to.y - from.y), '수리 단계의 머리 위치는 build와 같음').toBeLessThan(1);
   expect(errors).toEqual([]);
 });
