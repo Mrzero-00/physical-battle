@@ -104,7 +104,7 @@
 
 ## 변경 예상 파일
 - **코드**: 새 `src/game/guide.ts`, `src/game/starterPath.ts`, `src/render/tagStack.ts`. 고침 `src/game/{Game,build,party,clipStudio}.ts`, `src/input/devices.ts`(키 이름만), `src/render/{Stage,character,clipOverlay}.ts`, `src/ui/Screens.ts`, `src/styles.css`, `src/vite-env.d.ts`
-- **테스트·문서**: 새 단위 테스트 3개, `tests/play.spec.ts`, `tests/render/{clip-overlay,character}.test.ts`, `tests/game/clip-studio.test.ts`, `tests/helpers/clip.ts`. `README.md`, `m2-party.md` 맨 위의 한 줄, `m2-clip.md`의 표 두 줄, `m2-intervention.md`, `m2-plan.md`, `m2-progress.md`
+- **테스트·문서**: 새 단위 테스트 3개, `tests/play.spec.ts`, `tests/render/{clip-overlay,character}.test.ts`, `tests/game/clip-studio.test.ts`, `tests/helpers/clip.ts`. `README.md`, `m2-party.md` 맨 위의 한 줄, `m2-clip.md`의 표 두 줄과 그 아래 한 문장, `m2-intervention.md`, `m2-plan.md`, `m2-progress.md`
 
 ## 사람이 판단할 것
 - 처음 하는 사람이 설명 없이 3분 안에 첫 기계를 작동하는지, 안내가 귀찮은지(특히 두 번째 판)
