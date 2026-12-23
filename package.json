@@ -12,6 +12,7 @@
     "inspect:canvas": "node scripts/inspect-threejs-canvas.mjs"
   },
   "dependencies": {
+    "@dimforge/rapier3d-deterministic-compat": "^0.21.0",
     "lil-gui": "^0.21.0",
     "three": "^0.184.0"
   },
@@ -22,6 +23,7 @@
     "@types/three": "^0.184.1",
     "pngjs": "^7.0.0",
     "typescript": "^6.0.3",
-    "vite": "^8.0.13"
+    "vite": "^8.0.13",
+    "vitest": "^5.1.2"
   }
 }
