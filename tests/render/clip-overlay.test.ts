@@ -1,6 +1,6 @@
-// CL-8 클립 화면 글자 테스트 (크기, 화면 안, 대비, 이름표 겹침, 카드 줄바꿈)
+// CL-6·CL-8 클립 화면 테스트 (글자 크기·자리·대비·이름표 겹침·줄바꿈, 카메라 맞춤)
 import { describe, expect, test } from 'vitest';
-import { CLIP_CARD, CLIP_SIZE, layoutClip, type ClipView, type Plate } from '../../src/render/clipOverlay';
+import { CLIP_CARD, CLIP_SIZE, fitClip, layoutClip, type ClipView, type Plate } from '../../src/render/clipOverlay';
 import { CLIP_COLORS, PLAYER_COLORS } from '../../src/render/palette';
 import { REASON_TEXT } from '../../src/ui/Screens';
 
@@ -143,4 +143,38 @@ test('CL-8 별을 뺀 모든 글자의 대비가 4.5 이상이다', () => {
     layout({ stuck: { x: 300, y: 300 }, card: { success: false, stars: 0, reason: NO_REACH, help: '가만히 뒀으면 성공이었어요!' } }),
   ];
   for (const p of views.flat()) for (const r of p.runs) if (r.text !== '★') expect(contrast(r.color, p.fill), r.text).toBeGreaterThanOrEqual(4.5);
+});
+
+describe('CL-6 카메라 맞춤', () => {
+  const PIXELS = 75;
+  const placed = (points: { x: number; y: number }[]) => {
+    const { x, y, zoom } = fitClip(points, PIXELS);
+    return points.map((p) => ({ x: CLIP_SIZE.width / 2 + (p.x - x) * zoom * PIXELS, y: CLIP_SIZE.height / 2 - (p.y - y) * zoom * PIXELS }));
+  };
+
+  test('가까운 점들은 1.9배까지만 당기고 가운데에 둔다', () => {
+    expect(fitClip([{ x: 1, y: 2 }], PIXELS)).toEqual({ x: 1, y: 2, zoom: 1.9 });
+    expect(fitClip([{ x: 0, y: 0 }, { x: 1, y: 1 }], PIXELS)).toEqual({ x: 0.5, y: 0.5, zoom: 1.9 });
+  });
+
+  test('떨어진 점들은 글자 판을 뺀 영역에 모두 들어오는 가장 큰 배율로 담는다', () => {
+    for (const points of [[{ x: -4, y: 0 }, { x: 5, y: 1 }], [{ x: 0, y: -2 }, { x: 1, y: 3 }], [{ x: -3, y: -1 }, { x: 2, y: 3 }, { x: 4, y: 0 }]]) {
+      const at = placed(points);
+      const { zoom } = fitClip(points, PIXELS);
+      expect(zoom).toBeGreaterThan(1);
+      expect(zoom).toBeLessThan(1.9);
+      for (const p of at) {
+        expect(p.x).toBeGreaterThanOrEqual(60 - 1e-6);
+        expect(p.x).toBeLessThanOrEqual(CLIP_SIZE.width - 60 + 1e-6);
+        expect(p.y).toBeGreaterThanOrEqual(130 - 1e-6);
+        expect(p.y).toBeLessThanOrEqual(CLIP_SIZE.height - 130 + 1e-6);
+      }
+      const touches = at.some((p) => Math.abs(p.x - 60) < 1e-6) || at.some((p) => Math.abs(p.y - 130) < 1e-6);
+      expect(touches, '더 키우면 넘침').toBe(true);
+    }
+  });
+
+  test('방 끝에서 끝까지 떨어져도 1배보다 줄이지 않는다', () => {
+    expect(fitClip([{ x: -9, y: -4 }, { x: 9, y: 4 }], PIXELS)).toEqual({ x: 0, y: 0, zoom: 1 });
+  });
 });

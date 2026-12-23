@@ -11,10 +11,11 @@ import type { PropState, RunSim } from '../sim/run';
 import { CharacterRig, type Mood } from './character';
 import { Effects } from './effects';
 import { bodyGroup, cachedGeometry, fixtureGroup, ghostMaterial, mergePainted, paintedMaterial, partStyle, placeGroup, poseStyle, setFace, solidGroup } from './meshes';
+import { CLIP_CARD, CLIP_SIZE, fitClip } from './clipOverlay';
 import { LIGHT_COLORS, LIGHT_LEVELS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from './palette';
 import { buildPropNodes, candleDishGeometry, furniturePieces, roomShellGeometry, showProps, type PropNodes } from './room';
 
-export type CameraMode = 'title' | 'overview' | 'action' | 'follow' | 'result';
+export type CameraMode = 'title' | 'overview' | 'action' | 'follow' | 'clip' | 'result';
 
 export interface ScreenPoint {
   x: number;
@@ -105,6 +106,12 @@ const TARGET_SPOTS: Record<TargetProp, Vec3> = {
   tv_button: vec(-4.12, 0.02, 1.5),
 };
 
+const TARGET_VIEWS: Record<TargetProp, Vec3[]> = {
+  candle: [vec(PROPS.candle.base.x, 1.15, PROPS.candle.base.z), PROPS.candle.base],
+  grandpa: [PROPS.grandpa.head, vec(PROPS.grandpa.head.x, 2.2, PROPS.grandpa.head.z), vec(PROPS.grandpa.center.x, 0.46, PROPS.grandpa.center.z)],
+  tv_button: [vec(-4.15, 0.22, 1.5), vec(-4.5, 1.75, 1.5)],
+};
+
 interface RunVisual {
   entity: number;
   body: number;
@@ -168,8 +175,11 @@ export class Stage {
   private resultTarget = BASE_TARGET.clone();
   private focus = BASE_TARGET.clone();
   private target = BASE_TARGET.clone();
+  private clipTarget = BASE_TARGET.clone();
   private resultZoom = 1;
+  private clipZoom = 1;
   private zoom = 1;
+  private clipping = false;
   private viewWidth = 16;
   private viewHeight = 9.6;
   private reduced = false;
@@ -428,6 +438,29 @@ export class Stage {
     this.focus.set(point.x, point.y, point.z);
   }
 
+  setClipping(on: boolean): void {
+    this.clipping = on;
+    this.resize();
+  }
+
+  frameClip(target: TargetProp, points: Vec3[]): void {
+    const flat = [...TARGET_VIEWS[target], ...points].map((p) => {
+      const d = new THREE.Vector3(p.x, p.y, p.z).sub(BASE_TARGET);
+      return { x: d.dot(SCREEN_RIGHT), y: d.dot(SCREEN_UP) };
+    });
+    const { x, y, zoom } = fitClip(flat, this.size().height / this.viewHeight);
+    this.clipTarget = BASE_TARGET.clone().addScaledVector(SCREEN_RIGHT, x).addScaledVector(SCREEN_UP, y);
+    this.clipZoom = zoom;
+  }
+
+  targetPoint(target: TargetProp): ScreenPoint {
+    return this.project(TARGET_VIEWS[target][0]);
+  }
+
+  settleCamera(): void {
+    this.updateCamera(Infinity);
+  }
+
   update(dt: number): void {
     this.clock += dt;
     this.updateCharacters(dt);
@@ -497,8 +530,11 @@ export class Stage {
           ? this.resultTarget
           : this.cameraMode === 'action'
             ? this.overviewTarget.clone().lerp(this.focus, ACTION_FOLLOW * share)
-            : this.focus;
-    const desiredZoom = this.cameraMode === 'overview' ? 1 : besideCard ? this.resultZoom : this.cameraMode === 'action' ? 1 + ACTION_ZOOM * share : 1.9;
+            : this.cameraMode === 'clip'
+              ? this.clipTarget
+              : this.focus;
+    const desiredZoom =
+      this.cameraMode === 'overview' ? 1 : besideCard ? this.resultZoom : this.cameraMode === 'action' ? 1 + ACTION_ZOOM * share : this.cameraMode === 'clip' ? this.clipZoom : 1.9;
     const k = 1 - Math.exp(-dt * 3.5);
     this.target.lerp(desired, k);
     this.zoom += (desiredZoom - this.zoom) * k;
@@ -511,11 +547,15 @@ export class Stage {
     this.camera.updateMatrixWorld(true);
   }
 
+  private size(): { width: number; height: number } {
+    const { clientWidth, clientHeight } = this.renderer.domElement;
+    return this.clipping ? CLIP_SIZE : { width: Math.max(1, clientWidth), height: Math.max(1, clientHeight) };
+  }
+
   resize(): void {
     const canvas = this.renderer.domElement;
-    const width = Math.max(1, canvas.clientWidth);
-    const height = Math.max(1, canvas.clientHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const { width, height } = this.size();
+    const dpr = this.clipping ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
       this.renderer.setPixelRatio(dpr);
       this.renderer.setSize(width, height, false);
@@ -542,7 +582,7 @@ export class Stage {
     this.viewHeight = Math.max(fitHeight, fitWidth / aspect);
     this.viewWidth = this.viewHeight * aspect;
     const pixels = height / this.viewHeight;
-    const free = Math.max(width / 2, width - RESULT_CARD_SPACE);
+    const free = this.clipping ? CLIP_CARD.x : Math.max(width / 2, width - RESULT_CARD_SPACE);
     this.resultZoom = Math.min(1, (free - RESULT_MARGIN * 2) / ((maxX - minX) * pixels));
     this.resultTarget = this.overviewTarget.clone().addScaledVector(SCREEN_RIGHT, (width - free) / 2 / (pixels * this.resultZoom));
     this.camera.left = -this.viewWidth / 2;
@@ -575,7 +615,7 @@ export class Stage {
     const head = this.helmetCenter(player);
     if (!head) return null;
     const { x, y } = this.project(head);
-    const pixels = (this.renderer.domElement.clientHeight / this.viewHeight) * this.zoom;
+    const pixels = (this.size().height / this.viewHeight) * this.zoom;
     return { x, y: y - HEAD_RADIUS * pixels };
   }
 
@@ -589,8 +629,8 @@ export class Stage {
 
   project(point: Vec3): ScreenPoint {
     const v = new THREE.Vector3(point.x, point.y, point.z).project(this.camera);
-    const canvas = this.renderer.domElement;
-    return { x: ((v.x + 1) / 2) * canvas.clientWidth, y: ((1 - v.y) / 2) * canvas.clientHeight };
+    const { width, height } = this.size();
+    return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
   }
 
   artState(): ArtState {

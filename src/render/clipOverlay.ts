@@ -1,10 +1,12 @@
-// 클립 화면에 얹는 글자 판 (자리 계산과 그리기)
+// 클립 화면 구성 (글자 판의 자리 계산과 그리기, 카메라 맞춤)
 import { GAME_NAME } from '../brand';
 import { CLIP_COLORS, PLAYER_COLORS } from './palette';
 
 export const CLIP_SIZE = { width: 1280, height: 720 };
 export const CLIP_CARD = { x: 656, y: 60, width: 596, height: 600 };
 
+const FREE = { x: 60, y: 130 };
+const ZOOM = { min: 1, max: 1.9 };
 const FONT = "'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif";
 const EDGE = 28;
 const NEAR_EDGE = 8;
@@ -164,6 +166,14 @@ export function layoutClip(view: ClipView, measure: Measure): Plate[] {
     plates.push(put(call, (CLIP_SIZE.width - call.width) / 2, CLIP_SIZE.height - EDGE - call.height * below - STACK_GAP * (below - 1)));
   });
   return plates;
+}
+
+export function fitClip(points: Point[], pixels: number): Point & { zoom: number } {
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const [left, right, low, high] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const fit = Math.min((CLIP_SIZE.width - FREE.x * 2) / (right - left), (CLIP_SIZE.height - FREE.y * 2) / (high - low)) / pixels;
+  return { x: (left + right) / 2, y: (low + high) / 2, zoom: Math.max(ZOOM.min, Math.min(ZOOM.max, fit)) };
 }
 
 function fontOf(size: number): string {
