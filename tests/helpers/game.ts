@@ -1,6 +1,8 @@
-// 브라우저 테스트 도우미 (게임 열기·진단 읽기·단계 대기·키 누르기·배치 불러오기·연속 표본·확대 촬영)
+// 브라우저 테스트 도우미 (게임 열기·참가·진단 읽기·단계 대기·키 누르기·배치 불러오기·연속 표본·확대 촬영)
 import { expect, type Page } from '@playwright/test';
+import type { DeviceId } from '../../src/input/devices';
 import type { Layout } from '../../src/sim/layout';
+import { setPad, tapPad } from './pads';
 
 export type Diag = NonNullable<Window['__THREE_GAME_DIAGNOSTICS__']>;
 
@@ -12,6 +14,7 @@ export interface RunSample {
   moods: string[];
 }
 
+const JOIN_KEYS: Partial<Record<DeviceId, string>> = { 'kb-left': 'KeyF', 'kb-right': 'Slash' };
 const VIEW = { width: 1280, height: 720 };
 const CLOSEUP_SCALE = 2;
 
@@ -46,6 +49,18 @@ export async function enterBuild(page: Page, mode: 1 | 2): Promise<void> {
   await waitPhase(page, 'goal');
   await page.keyboard.press('Space');
   await waitPhase(page, 'build');
+}
+
+export async function joinParty(page: Page, devices: DeviceId[]): Promise<void> {
+  for (const device of devices) {
+    const key = JOIN_KEYS[device];
+    if (key) await page.keyboard.press(key);
+    else {
+      await setPad(page, Number(device.slice(3)), { connected: true });
+      await tapPad(page, Number(device.slice(3)), 'a');
+    }
+    await expect.poll(async () => (await diag(page)).party.at(-1)?.devices, { message: `${device} 참가`, intervals: [30] }).toEqual([device]);
+  }
 }
 
 export async function hold(page: Page, keys: string[], ms: number): Promise<void> {

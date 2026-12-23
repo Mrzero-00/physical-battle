@@ -1,16 +1,20 @@
-// 플레이 테스트 (2인 실제 입력·모의 패드·세 목표 완주·실패와 수리·리플레이 해시, 캐릭터 반응·소품·연출·글자 대비)
+// 플레이 테스트 (2인·4인 실제 입력, 모의 패드와 끊김, 세 목표 완주, 실패와 수리, 리플레이 해시, 캐릭터 반응·연출·글자 대비)
 import { expect, test, type Page } from '@playwright/test';
+import type { DeviceId } from '../src/input/devices';
 import { SCENE_COLORS } from '../src/render/palette';
 import { GOALS } from '../src/sim/data/goals';
 import type { Layout } from '../src/sim/layout';
 import { loadRapier } from '../src/sim/rapier';
 import { simulate } from '../src/sim/run';
 import { M1_SOLUTIONS } from './fixtures/m1-solutions';
-import { closeup, collectErrors, diag, enterBuild, hold, loadLayout, openGame, recordRuns, runLog, sampleDiag, settleCamera, waitPhase, type Diag } from './helpers/game';
+import { FOUR_BODIES } from './fixtures/party-layouts';
+import { closeup, collectErrors, diag, enterBuild, hold, joinParty, loadLayout, openGame, recordRuns, runLog, sampleDiag, settleCamera, waitPhase, type Diag } from './helpers/game';
+import { installPads, setPad, tapPad, waitFrames } from './helpers/pads';
 import { colorHex, contrastOf, cssColor } from './helpers/ui-contrast';
 
 const SHOTS = 'artifacts/m1';
 const ART = 'artifacts/art';
+const PARTY = 'artifacts/m2';
 const FRESH_PROPS = { grandpa: 'sleep', candle: 'lit', tv: 'off' };
 
 const POSE_PAIR: Layout = {
@@ -21,23 +25,14 @@ const POSE_PAIR: Layout = {
   ],
 };
 
-async function shot(page: Page, name: string): Promise<void> {
-  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+async function shot(page: Page, name: string, folder = SHOTS): Promise<void> {
+  await page.screenshot({ path: `${folder}/${name}.png` });
 }
 
 function solution(goal: string, minStars = 1): Layout {
   const s = M1_SOLUTIONS.find((x) => x.goal === goal && x.minStars >= minStars) ?? M1_SOLUTIONS.find((x) => x.goal === goal);
   if (!s) throw new Error(goal);
   return s.layout;
-}
-
-async function setPad(page: Page, patch: { connected?: boolean; axes?: number[]; a?: boolean }): Promise<void> {
-  await page.evaluate((p) => {
-    const pad = (window as unknown as { __mockPad: { connected: boolean; axes: number[]; buttons: { pressed: boolean; value: number }[] } }).__mockPad;
-    if (p.connected !== undefined) pad.connected = p.connected;
-    if (p.axes) pad.axes = p.axes;
-    if (p.a !== undefined) pad.buttons[0] = { pressed: p.a, value: p.a ? 1 : 0 };
-  }, patch);
 }
 
 async function runAndWaitResult(page: Page, key: string | null): Promise<Diag> {
@@ -73,6 +68,37 @@ async function expectResultView(page: Page): Promise<void> {
   expect(maxY, 'AP-11 방이 화면 안').toBeLessThanOrEqual(720);
 }
 
+function partyOf(d: Diag): string[] {
+  return d.party.map((p) => p.devices.join('+'));
+}
+
+async function boxOf(page: Page, selector: string): Promise<{ x: number; y: number; width: number; height: number }> {
+  const box = await page.locator(selector).boundingBox();
+  if (!box) throw new Error(`missing ${selector}`);
+  return box;
+}
+
+async function expectTags(page: Page, players: number[], message: string): Promise<void> {
+  const { tags, heads } = await page.evaluate(() => ({
+    tags: [...document.querySelectorAll('.name-tag:not([hidden])')].map((t) => ({ text: t.textContent ?? '', bottom: t.getBoundingClientRect().bottom })),
+    heads: window.__THREE_GAME_DIAGNOSTICS__?.art.characters.map((c) => c.head?.y ?? -1) ?? [],
+  }));
+  expect(tags.map((t) => t.text.slice(0, 2)), `PT-15 ${message} 이름표`).toEqual(players.map((p) => `P${p + 1}`));
+  tags.forEach((t, i) => expect(t.bottom, `PT-15 ${message} P${players[i] + 1} 이름표가 머리 위`).toBeLessThanOrEqual(heads[players[i]]));
+  if (tags.length > 0) await expectContrast(page, '.name-tag:not([hidden])', 4.5);
+}
+
+async function expectCardsClear(page: Page, d: Diag): Promise<void> {
+  const { left, front, right } = d.camera.floor;
+  const edge = (x: number) => (x <= front.x ? left.y + ((x - left.x) / (front.x - left.x)) * (front.y - left.y) : front.y + ((x - front.x) / (right.x - front.x)) * (right.y - front.y));
+  for (let player = 1; player <= d.mode; player++) {
+    const card = await boxOf(page, `.player-card.p${player}`);
+    const onLeft = player % 2 === 1;
+    expect(card.x < 640, `PT-11 P${player} 카드 쪽`).toBe(onLeft);
+    expect(card.y - edge(onLeft ? card.x + card.width : card.x), `PT-11 P${player} 카드가 방을 가리지 않음`).toBeGreaterThanOrEqual(8);
+  }
+}
+
 function expectCalm(d: Diag): void {
   for (const c of d.art.characters) expect(['idle', 'walk'], 'AP-11 result를 떠난 뒤 mood').toContain(c.mood);
   expect(d.art.fx.active, 'AP-13 result를 떠난 뒤 연출이 비워짐').toBe(0);
@@ -83,18 +109,11 @@ test.setTimeout(300_000);
 test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   const errors = collectErrors(page);
   await recordRuns(page);
-  await page.addInitScript(() => {
-    const state = { connected: false, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
-    (window as unknown as { __mockPad: typeof state }).__mockPad = state;
-    Object.defineProperty(navigator, 'getGamepads', {
-      configurable: true,
-      value: () => (state.connected ? [{ id: 'mock', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: state.axes, buttons: state.buttons }, null, null, null] : [null, null, null, null]),
-    });
-  });
+  await installPads(page);
 
   await openGame(page);
   await expect(page.locator('#screen-title')).toBeVisible();
-  for (const text of ['혼자 하기', '둘이 하기', 'P1 키보드', 'P2 키보드', '패드']) await expect(page.locator('#screen-title')).toContainText(text);
+  for (const text of ['혼자 하기', '둘이 하기', '키보드 왼쪽', '키보드 오른쪽', '패드']) await expect(page.locator('#screen-title')).toContainText(text);
   await expectContrast(page, '.controls td', 4.5);
   await shot(page, '01-title');
 
@@ -104,6 +123,7 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   await expect(goalCard).toContainText(GOALS[0].title);
   await expect(goalCard.locator('.stars li')).toHaveCount(3);
   await expect(goalCard.locator('.chip').first()).toBeVisible();
+  await settleCamera(page);
   await shot(page, '02-goal');
 
   await page.keyboard.press('Space');
@@ -181,21 +201,19 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   await page.waitForTimeout(150);
   expect((await diag(page)).placementCount).toBe(corner.placementCount);
 
-  await setPad(page, { connected: true });
+  await setPad(page, 0, { connected: true });
   await expect.poll(async () => (await diag(page)).gamepads).toBe(1);
   const padStart = (await diag(page)).players[0].position;
-  await setPad(page, { axes: [-1, -1, 0, 0] });
+  await setPad(page, 0, { stick: [-1, -1] });
   await page.waitForTimeout(450);
-  await setPad(page, { axes: [0, 0, 0, 0] });
+  await setPad(page, 0, { stick: [0, 0] });
   const padEnd = (await diag(page)).players[0].position;
   expect(Math.hypot(padEnd.x - padStart.x, padEnd.z - padStart.z)).toBeGreaterThan(0.3);
   const padGhost = await diag(page);
   expect(padGhost.players[0].ghost?.state).toBe('place');
-  await setPad(page, { a: true });
-  await page.waitForTimeout(120);
-  await setPad(page, { a: false });
+  await tapPad(page, 0, 'a');
   await expect.poll(async () => (await diag(page)).placementCount).toBe(padGhost.placementCount + 1);
-  await setPad(page, { connected: false });
+  await setPad(page, 0, { connected: false });
 
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setTimeScale(3));
   await loadLayout(page, solution('candle_out', 3));
@@ -262,7 +280,7 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   expect(second.run?.success).toBe(true);
   expect(second.run?.stages).toBe(second.run?.chain.length);
   expect(second.art.props.grandpa, 'AP-12 할아버지').toBe('awake');
-  expect(second.art.characters.map((c) => c.mood), 'AP-11 둘 다 기뻐함').toEqual(['cheer', 'cheer']);
+  expect(second.art.characters.slice(0, 2).map((c) => c.mood), 'AP-11 둘 다 기뻐함').toEqual(['cheer', 'cheer']);
   await closeup(page, `${ART}/cheer.png`, [0, 1], 800, 450);
 
   await page.keyboard.press('Enter');
@@ -277,7 +295,7 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   expect(fail.run?.breakPoint).toBeTruthy();
   await expect(page.locator('#screen-result .chip.broken')).toHaveCount(1);
   await expect(page.locator('.float-label.break')).toBeVisible();
-  for (const c of fail.art.characters) {
+  for (const c of fail.art.characters.slice(0, 2)) {
     expect(c, 'AP-11 실패한 result').toMatchObject({ visible: true, mood: 'slump' });
     expect(c.squash, 'AP-11 낮아진 몸').toBeLessThanOrEqual(0.92);
   }
@@ -332,7 +350,7 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
   const started = Date.now();
   await page.keyboard.down('KeyD');
   await page.keyboard.down('ArrowDown');
-  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters.every((c) => c.mood === 'walk'));
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters.slice(0, 2).every((c) => c.mood === 'walk'));
   const samples = await sampleDiag(page, 1000, 50);
   await page.keyboard.up('ArrowDown');
   await page.keyboard.up('KeyD');
@@ -361,12 +379,12 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
   }
 
   await page.waitForTimeout(Math.max(0, 8000 - (Date.now() - started)));
-  for (const c of (await diag(page)).art.characters) {
+  for (const c of (await diag(page)).art.characters.slice(0, 2)) {
     expect(c.visible).toBe(true);
     expect(c.blinks, 'AP-10 깜빡임').toBeGreaterThanOrEqual(1);
   }
   await loadLayout(page, POSE_PAIR);
-  await expect.poll(async () => (await diag(page)).art.characters.map((c) => c.frozen)).toEqual([true, true]);
+  await expect.poll(async () => (await diag(page)).art.characters.slice(0, 2).map((c) => c.frozen)).toEqual([true, true]);
   await closeup(page, `${ART}/poses.png`, [0, 1], 800, 450);
 
   const winning = solution('candle_out', 3);
@@ -385,5 +403,234 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
   const [from, to] = [built, repaired].map((d) => d.art.characters[0].head);
   if (!from || !to) throw new Error('missing head');
   expect(Math.hypot(to.x - from.x, to.y - from.y), '수리 단계의 머리 위치는 build와 같음').toBeLessThan(1);
+  expect(errors).toEqual([]);
+});
+
+test('PT-9~PT-12 네 명이 참가해서 한 판을 끝까지 하고 바로 다시 시작한다', async ({ page }) => {
+  test.setTimeout(40_000);
+  const errors = collectErrors(page);
+  await recordRuns(page);
+  await installPads(page);
+  await openGame(page);
+
+  const opened = await diag(page);
+  const card = await boxOf(page, '.title-card');
+  expect(opened.camera.mode, 'PT-9 카메라').toBe('title');
+  expect(opened.camera.roomBounds.maxX, 'PT-9 방이 카드 왼쪽에 들어옴').toBeLessThan(card.x);
+  expect(await page.locator('.title-card').evaluate((e) => e.scrollHeight - e.clientHeight), 'PT-9 스크롤 없음').toBeLessThanOrEqual(0);
+  expect(opened.art.characters.map((c) => [c.visible, c.mood]), 'PT-9 네 캐릭터').toEqual(Array(4).fill([true, 'idle']));
+  const xs = opened.art.characters.map((c) => c.head?.x ?? 0);
+  for (const i of [1, 2, 3]) expect(xs[i] - xs[i - 1], `PT-9 P${i}-P${i + 1} 간격`).toBeGreaterThanOrEqual(60);
+  expect(xs[3], 'PT-9 카드에 가리지 않음').toBeLessThan(card.x);
+  await expectTags(page, [], '아무도 없는 시작 화면');
+
+  await page.keyboard.press('KeyF');
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters[0].mood === 'cheer', undefined, { timeout: 1000 });
+  const hop = await sampleDiag(page, 800, 40);
+  expect(Math.max(...hop.map((s) => s.d.art.characters[0].lift)), 'PT-10 참가 점프').toBeGreaterThanOrEqual(0.15);
+  expect(new Set(hop.flatMap((s) => s.d.art.characters.slice(1).map((c) => c.mood))), 'PT-10 다른 캐릭터는 가만히').toEqual(new Set(['idle']));
+  await expectTags(page, [0], '한 명인 시작 화면');
+  await joinParty(page, ['pad3', 'kb-right', 'pad1']);
+  const first: DeviceId[] = ['kb-left', 'pad3', 'kb-right', 'pad1'];
+  expect(partyOf(await diag(page)), 'PT-10 누른 순서대로 번호').toEqual(first);
+  await expect(page.locator('.slot')).toHaveText(['P1 키보드 왼쪽', 'P2 패드 4', 'P3 키보드 오른쪽', 'P4 패드 2']);
+  await expect(page.locator('.title-hint')).toContainText('자리가 다 찼어요');
+  await expectContrast(page, '.slot.joined', 4.5);
+  await expectContrast(page, '.title-hint', 4.5);
+  await expectTags(page, [0, 1, 2, 3], '네 명인 시작 화면');
+  await shot(page, 'title-joined', PARTY);
+
+  await setPad(page, 0, { buttons: { a: true, start: true } });
+  await waitFrames(page, 4);
+  await setPad(page, 0, { buttons: { a: false, start: false } });
+  expect(await diag(page), 'PT-10 다섯째 기기는 거부').toMatchObject({ phase: 'title', gamepads: 3 });
+  expect(partyOf(await diag(page)), 'PT-10 다섯째 기기는 거부').toEqual(first);
+  await tapPad(page, 3, 'x');
+  expect(partyOf(await diag(page)), 'PT-10 나가면 번호가 당겨짐').toEqual(['kb-left', 'kb-right', 'pad1']);
+  await joinParty(page, ['pad3']);
+  const party = ['kb-left', 'kb-right', 'pad1', 'pad3'];
+  expect(partyOf(await diag(page)), 'PT-10 다시 참가').toEqual(party);
+
+  await page.keyboard.down('KeyF');
+  await tapPad(page, 1, 'start');
+  await waitPhase(page, 'goal');
+  await expect(page.locator('.goal-card .footer')).toContainText('R · ; · X: 참가 화면으로');
+  await tapPad(page, 3, 'x');
+  expect(await diag(page), 'PT-10 첫 목표 카드에서 돌아가기').toMatchObject({ phase: 'title' });
+  expect(partyOf(await diag(page)), 'PT-10 돌아와도 명단 유지').toEqual(party);
+  await tapPad(page, 1, 'start');
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Enter');
+  await waitPhase(page, 'build');
+  await waitFrames(page, 10);
+  expect(await diag(page), 'PT-11 누른 채로 시작한 F').toMatchObject({ mode: 4, placementCount: 0 });
+  await page.keyboard.up('KeyF');
+  await expect(page.locator('.timer-box small')).toHaveText('Space · Enter · Start 길게: 작동!');
+
+  await setPad(page, 0, { connected: false });
+  await expect.poll(async () => (await diag(page)).gamepads, { intervals: [30] }).toBe(2);
+  const before = await diag(page);
+  for (const key of ['KeyA', 'ArrowRight']) await page.keyboard.down(key);
+  for (const pad of [1, 3]) await setPad(page, pad, { stick: [0, -1] });
+  await page.waitForTimeout(350);
+  for (const pad of [1, 3]) await setPad(page, pad, { stick: [0, 0] });
+  for (const key of ['KeyA', 'ArrowRight']) await page.keyboard.up(key);
+  await waitFrames(page);
+  const moved = await diag(page);
+  moved.players.forEach((p, i) => {
+    const from = before.players[i].position;
+    expect(Math.hypot(p.position.x - from.x, p.position.z - from.z), `PT-11 P${i + 1} 이동`).toBeGreaterThan(0.3);
+  });
+  await page.keyboard.press('KeyF');
+  await page.keyboard.press('Slash');
+  for (const pad of [1, 3]) await tapPad(page, pad, 'a');
+  await expect.poll(async () => (await diag(page)).placementCount, { message: 'PT-11 각자 놓기', intervals: [30] }).toBe(4);
+  await settleCamera(page);
+  await expectTags(page, [0, 1, 2, 3], '빌드');
+  await shot(page, 'build-4p', PARTY);
+  await page.keyboard.press('KeyC');
+  await page.keyboard.press('Quote');
+  for (const pad of [1, 3]) await tapPad(page, pad, 'y');
+  const frozen = await diag(page);
+  expect(frozen.layout.bodies.map((b) => b.player).sort(), 'PT-11 각자 굳기').toEqual([0, 1, 2, 3]);
+  await expectCardsClear(page, frozen);
+  await expectTags(page, [0, 1, 2, 3], '굳은 몸');
+  await shot(page, 'frozen-4p', PARTY);
+
+  await loadLayout(page, FOUR_BODIES);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setTimeScale(8));
+  await setPad(page, 1, { buttons: { start: true } });
+  await waitPhase(page, 'action');
+  await setPad(page, 1, { buttons: { start: false } });
+  await expectTags(page, [0, 1, 2, 3], '작동');
+  await waitPhase(page, 'result');
+  const bodies = await diag(page);
+  const node = simulate(await loadRapier(), GOALS[0], FOUR_BODIES);
+  expect(bodies.run, 'PT-12 굳은 몸 4개 작동').toMatchObject({ success: true, hash: node.hash });
+  await expectTags(page, [0, 1, 2, 3], '굳은 몸의 결과');
+
+  await tapPad(page, 3, 'start');
+  await waitPhase(page, 'goal');
+  await expect(page.locator('.goal-card .footer')).not.toContainText('참가 화면으로');
+  await tapPad(page, 1, 'x');
+  await waitFrames(page, 4);
+  expect(await diag(page), 'PT-10 둘째 목표 카드에서는 그대로').toMatchObject({ phase: 'goal', goalIndex: 1 });
+  const playGoal = async (goal: string) => {
+    await tapPad(page, 1, 'start');
+    await waitPhase(page, 'build');
+    await loadLayout(page, solution(goal));
+    await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0));
+    await waitPhase(page, 'result');
+  };
+  await playGoal('wake_grandpa');
+  const cheering = await diag(page);
+  expect(cheering.art.characters.map((c) => [c.visible, c.mood]), 'PT-12 구경하던 네 명').toEqual(Array(4).fill([true, 'cheer']));
+  await expectResultView(page);
+  await expectTags(page, [0, 1, 2, 3], '결과');
+  await shot(page, 'result-4p', PARTY);
+  await page.keyboard.press('Enter');
+  await waitPhase(page, 'goal');
+  await playGoal('tv_on');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'summary');
+  await expectTags(page, [], '요약');
+
+  await setPad(page, 3, { buttons: { start: true } });
+  await waitPhase(page, 'title');
+  await waitFrames(page, 20);
+  const back = await diag(page);
+  expect(back.phase, 'PT-12 누르고 있는 Start로는 시작하지 않음').toBe('title');
+  expect(partyOf(back), 'PT-12 명단 유지').toEqual(party);
+  expect(back.art.characters.map((c) => c.mood), 'PT-12 돌아올 때는 뛰지 않음').toEqual(Array(4).fill('idle'));
+  await setPad(page, 3, { buttons: { start: false } });
+  await waitFrames(page);
+  await tapPad(page, 3, 'start');
+  expect(await diag(page), 'PT-12 한 판 더').toMatchObject({ phase: 'goal', mode: 4, goalIndex: 0 });
+
+  const calls = Math.max(...(await runLog(page)).filter((s) => s.tick > 20).map((s) => s.calls));
+  console.log(`PARTY_CALLS max=${calls}`);
+  expect(calls, 'PT-17 4인 그리기').toBeLessThanOrEqual(300);
+  expect(errors).toEqual([]);
+});
+
+test('PT-13·PT-14·PT-16 패드가 끊겨도 나머지는 계속하고, 다시 연결하면 이어진다', async ({ page }) => {
+  test.setTimeout(20_000);
+  const errors = collectErrors(page);
+  await installPads(page);
+  await openGame(page);
+  await joinParty(page, ['kb-left']);
+  await page.getByRole('button', { name: '둘이 하기' }).click();
+  await waitPhase(page, 'goal');
+  const quick = await diag(page);
+  expect(quick.mode, 'PT-16 빠른 시작').toBe(2);
+  expect(partyOf(quick), 'PT-16 빠른 시작').toEqual(['kb-left+pad0', 'kb-right+pad1']);
+  await page.keyboard.press('KeyR');
+  await waitPhase(page, 'title');
+  await waitFrames(page);
+  expect(partyOf(await diag(page)), 'PT-16 돌아오면 쓴 기기만').toEqual(['kb-left', 'kb-right']);
+  await page.keyboard.press('Semicolon');
+  await joinParty(page, ['pad1', 'pad3']);
+  expect(partyOf(await diag(page))).toEqual(['kb-left', 'pad1', 'pad3']);
+  await setPad(page, 1, { connected: false });
+  await expect.poll(async () => partyOf(await diag(page)), { message: 'PT-13 시작 화면에서 끊기면 빠짐', intervals: [30] }).toEqual(['kb-left', 'pad3']);
+  await tapPad(page, 3, 'x');
+  await joinParty(page, ['pad1', 'pad3']);
+
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  await expect(page.locator('.timer-box small'), 'PT-14 키 안내').toHaveText('Space · Start 길게: 작동!');
+  await expect(page.locator('.player-card.p2 b')).toHaveText('P2 · 패드 2');
+  const height = (await boxOf(page, '.player-card.p2')).height;
+  await page.keyboard.down('KeyA');
+  for (const pad of [1, 3]) await setPad(page, pad, { stick: [0, -1] });
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters.slice(0, 3).every((c) => c.mood === 'walk'));
+  await setPad(page, 1, { connected: false });
+  await waitFrames(page);
+  const lost = await diag(page);
+  await page.waitForTimeout(250);
+  const later = await diag(page);
+  const step = (i: number) => Math.hypot(later.players[i].position.x - lost.players[i].position.x, later.players[i].position.z - lost.players[i].position.z);
+  expect(step(1), 'PT-13 끊긴 P2는 멈춤').toBe(0);
+  for (const i of [0, 2]) expect(step(i), `PT-13 P${i + 1}은 계속 움직임`).toBeGreaterThan(0.1);
+  expect(later.party.map((p) => p.connected), 'PT-13 연결 상태').toEqual([true, false, true]);
+  await page.keyboard.up('KeyA');
+  await setPad(page, 3, { stick: [0, 0] });
+  await expect(page.locator('.player-card.p2 .meta')).toHaveText('연결 끊김 · 다시 연결하고 A');
+  await expect(page.locator('.name-tag.p2')).toHaveText('P2 연결 끊김');
+  expect(Math.abs((await boxOf(page, '.player-card.p2')).height - height), 'PT-13 카드 높이').toBeLessThanOrEqual(2);
+  await expectTags(page, [0, 1, 2], '끊긴 빌드');
+  await shot(page, 'pad-lost', PARTY);
+
+  await setPad(page, 1, { buttons: { a: true } });
+  await waitFrames(page, 6);
+  expect(await diag(page), 'PT-13 누른 채 돌아온 A').toMatchObject({ placementCount: 0, party: [{}, { devices: ['pad1'], connected: true }, {}] });
+  await setPad(page, 1, { buttons: { a: false } });
+  await waitFrames(page);
+  await setPad(page, 1, { connected: false });
+  await waitFrames(page);
+  await setPad(page, 0, { connected: true });
+  await tapPad(page, 0, 'a');
+  const taken = await diag(page);
+  expect(taken, 'PT-13 다른 번호로 이어받기').toMatchObject({ placementCount: 0, party: [{}, { devices: ['pad0'], connected: true }, {}] });
+  await setPad(page, 0, { stick: [0, -1] });
+  await page.waitForTimeout(200);
+  await setPad(page, 0, { stick: [0, 0] });
+  const from = taken.players[1].position;
+  const to = (await diag(page)).players[1].position;
+  expect(Math.hypot(to.x - from.x, to.z - from.z), 'PT-13 이어받은 패드로 이동').toBeGreaterThan(0.2);
+
+  await loadLayout(page, solution('candle_out'));
+  await page.evaluate(() => {
+    window.__THREE_GAME_TEST_HOOKS__?.setTimeScale(3);
+    window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0);
+  });
+  await waitPhase(page, 'action');
+  await setPad(page, 0, { connected: false });
+  await expect(page.locator('.name-tag.p2'), 'PT-13 작동 중 끊김').toHaveText('P2 연결 끊김');
+  await waitPhase(page, 'result');
+  const keys = page.locator('#screen-result [data-act="continue"] kbd');
+  await expect(keys, 'PT-14 계속 버튼').toHaveText(['Space', 'Start']);
   expect(errors).toEqual([]);
 });

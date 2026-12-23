@@ -4,9 +4,10 @@ import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from '../src/render/palette';
 import baseline from './fixtures/art-baseline.json' with { type: 'json' };
-import { ART_STRESS } from './fixtures/art-stress';
+import { FOUR_SPECTATORS } from './fixtures/party-layouts';
 import { artMetrics, captureCanvas, pageLumaMean } from './helpers/art-metrics';
-import { collectErrors, diag, enterBuild, loadLayout, openGame, sampleDiag, waitPhase } from './helpers/game';
+import { collectErrors, diag, enterBuild, joinParty, loadLayout, openGame, sampleDiag, waitPhase } from './helpers/game';
+import { installPads } from './helpers/pads';
 import { cssColor } from './helpers/ui-contrast';
 
 type CanvasSample = {
@@ -113,15 +114,15 @@ test('AP-4·AP-5·AP-15 화면이 밝고 선명하고, 화면 색이 팔레트�
   await openGame(page);
   const titleLumaMean = pageLumaMean(await page.screenshot({ fullPage: true }));
   expect(await cssColor(page, '--bg'), 'AP-5 --bg').toBe(SCENE_COLORS.background);
-  expect(await cssColor(page, '--p1'), 'AP-5 --p1').toBe(PLAYER_COLORS[0]);
-  expect(await cssColor(page, '--p2'), 'AP-5 --p2').toBe(PLAYER_COLORS[1]);
+  for (const [i, color] of PLAYER_COLORS.entries()) expect(await cssColor(page, `--p${i + 1}`), `AP-5·PT-8 --p${i + 1}`).toBe(color);
   expect(await cssColor(page, '--glow'), '+1 팝업 색').toBe(STATUS_COLORS.glow);
   expect(await page.locator('meta[name="theme-color"]').getAttribute('content'), 'AP-15 theme-color').toBe(SCENE_COLORS.background);
   await enterBuild(page, 1);
   await page.waitForTimeout(1200);
   const art = (await diag(page)).art;
   expect(art.background, 'AP-5 배경').toBe(SCENE_COLORS.background);
-  expect(art.characters.map((c) => c.visible), 'AP-10 1인 모드는 P2를 숨긴다').toEqual([true, false]);
+  expect(art.characters.map((c) => c.visible), 'AP-10 1인 모드는 P2를 숨긴다').toEqual([true, false, false, false]);
+  await expect(page.locator('.name-tag:not([hidden])'), 'PT-15 1인 빌드에는 이름표가 없음').toHaveCount(0);
   const image = await captureCanvas(page);
   mkdirSync('artifacts/art', { recursive: true });
   writeFileSync('artifacts/art/canvas-build.png', image);
@@ -155,11 +156,16 @@ test('AP-10·AP-13 줄인 움직임이면 걸어도 튀거나 깜빡이지 않�
   expect(errors).toEqual([]);
 });
 
-test('AP-14 부품을 다 쓰고 몸까지 굳힌 작동도 그리기 예산 안이다', async ({ page }) => {
+test('AP-14·PT-17 부품을 다 쓰고 네 명이 구경하는 작동도 그리기 예산 안이다', async ({ page }) => {
   const errors = collectErrors(page);
+  await installPads(page);
   await openGame(page);
-  await enterBuild(page, 2);
-  await loadLayout(page, ART_STRESS);
+  await joinParty(page, ['kb-left', 'kb-right', 'pad1', 'pad3']);
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  await loadLayout(page, FOUR_SPECTATORS);
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0));
   await waitPhase(page, 'action');
   const samples = await sampleDiag(page, 1500, 100);
@@ -167,6 +173,7 @@ test('AP-14 부품을 다 쓰고 몸까지 굳힌 작동도 그리기 예산 안
   const triangles = Math.max(...samples.map((s) => s.d.renderer.triangles));
   console.log(`ART_STRESS calls=${calls} triangles=${triangles}`);
   expect(samples[samples.length - 1].d.placementCount).toBe(15);
+  expect(samples[0].d.art.characters.map((c) => c.visible), 'PT-17 네 명이 구경').toEqual([true, true, true, true]);
   expect(calls).toBeGreaterThan(0);
   expect(calls).toBeLessThanOrEqual(280);
   expect(triangles).toBeLessThanOrEqual(750_000);
