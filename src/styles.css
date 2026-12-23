@@ -544,6 +544,10 @@ kbd {
   }
 }
 
+#app[data-mode='1'] .p2-key {
+  display: none;
+}
+
 .loading {
   position: absolute;
   bottom: 16px;

@@ -132,7 +132,7 @@ export class Screens {
     this.sections.build.innerHTML = `
       <div class="goal-chip"><strong data-ref="b-title"></strong><ol class="stars mini" data-ref="b-stars"></ol></div>
       <div class="timer-box"><span data-ref="b-label"></span><strong data-ref="b-time"></strong>
-        <div class="gauge"><i data-ref="b-gauge"></i></div><small>Space · Enter · Start 길게: 작동!</small></div>
+        <div class="gauge"><i data-ref="b-gauge"></i></div><small>Space<span class="p2-key"> · Enter</span> · Start 길게: 작동!</small></div>
       <div class="players" data-ref="b-players"></div>
       <div class="tray" data-ref="b-tray"></div>`;
     this.sections.action.innerHTML = `
@@ -150,8 +150,8 @@ export class Screens {
         <p class="break-line" data-ref="r-break"></p>
         <div class="buttons">
           <button type="button" data-act="continue"></button>
-          <button type="button" data-act="replay">리플레이 <kbd>F</kbd><kbd>/</kbd><kbd>A</kbd></button>
-          <button type="button" data-act="skip">건너뛰기 <kbd>R</kbd><kbd>;</kbd><kbd>X</kbd></button>
+          <button type="button" data-act="replay">리플레이 <kbd>F</kbd><kbd class="p2-key">/</kbd><kbd>A</kbd></button>
+          <button type="button" data-act="skip">건너뛰기 <kbd>R</kbd><kbd class="p2-key">;</kbd><kbd>X</kbd></button>
         </div>
       </div>`;
     this.sections.result.querySelector('[data-act="continue"]')?.addEventListener('click', () => this.onContinue());
@@ -163,7 +163,7 @@ export class Screens {
         <p class="total" data-ref="s-total"></p>
         <table class="summary-table"><thead><tr><th>목표</th><th>별</th><th>단계</th><th>작동</th><th>수리</th><th>첫 배치</th><th>몸 굳히기</th></tr></thead><tbody data-ref="s-rows"></tbody></table>
         <p class="hint">플레이테스트 메모: "한 판 더"가 나왔나요? 작동 순간 반응은 어땠나요?</p>
-        <button type="button" data-act="restart">처음으로 <kbd>Space</kbd><kbd>Enter</kbd></button>
+        <button type="button" data-act="restart">처음으로 <kbd>Space</kbd><kbd class="p2-key">Enter</kbd></button>
       </div>`;
     this.sections.summary.querySelector('[data-act="restart"]')?.addEventListener('click', () => this.onContinue());
   }
@@ -188,6 +188,10 @@ export class Screens {
     for (const [key, section] of Object.entries(this.sections)) section.hidden = key !== name;
   }
 
+  setMode(mode: 1 | 2): void {
+    this.root.dataset.mode = String(mode);
+  }
+
   setLoading(text: string | null): void {
     this.loading.hidden = text === null;
     if (text !== null) this.loading.textContent = text;
@@ -208,7 +212,7 @@ export class Screens {
       starConditions(goal).map((t, i) => `<li><span class="star-icons">${'★'.repeat(i + 1)}</span>${esc(t)}</li>`).join(''),
     );
     this.setHtml(this.ref('goal', 'goal-budget'), 'g-budget', budgetChips(goal, left));
-    this.setText(this.ref('goal', 'goal-footer'), 'g-footer', `Space · Enter · Start: 바로 시작 (${Math.ceil(secondsLeft)}초 뒤 자동)`);
+    this.setHtml(this.ref('goal', 'goal-footer'), 'g-footer', `Space<span class="p2-key"> · Enter</span> · Start: 바로 시작 (${Math.ceil(secondsLeft)}초 뒤 자동)`);
   }
 
   build(goal: GoalDef, label: string, secondsLeft: number, gauge: number, left: (kind: PartKind) => number, players: PlayerPanel[]): void {
@@ -259,7 +263,7 @@ export class Screens {
     );
     this.setText(this.ref('result', 'r-break'), 'r-break', view.success || !view.breakLabel ? '' : `끊긴 지점: ${view.breakLabel}`);
     const cont = el<HTMLButtonElement>(this.sections.result, '[data-act="continue"]');
-    this.setHtml(cont, 'r-cont', `${view.success ? (view.last ? '요약 보기' : '다음 목표') : '수리하기'} <kbd>Space</kbd><kbd>Enter</kbd>`);
+    this.setHtml(cont, 'r-cont', `${view.success ? (view.last ? '요약 보기' : '다음 목표') : '수리하기'} <kbd>Space</kbd><kbd class="p2-key">Enter</kbd>`);
     el<HTMLButtonElement>(this.sections.result, '[data-act="skip"]').hidden = view.success;
   }
 

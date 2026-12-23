@@ -139,6 +139,7 @@ export class Game {
   private startSession(mode: 1 | 2): void {
     if (this.phase !== 'title' || !this.R) return;
     this.mode = mode;
+    this.screens.setMode(mode);
     this.session = new Session(mode);
     this.goToGoal(0);
   }
@@ -293,6 +294,7 @@ export class Game {
     this.stage.setGoal(this.goal);
     this.stage.setBreakMarker(null);
     this.outcome = null;
+    this.screens.setMode(2);
     this.enterPhase('title');
   }
 
@@ -582,6 +584,7 @@ export class Game {
           if (!this.session) {
             if (!this.R) throw new Error('sim not ready');
             this.mode = 1;
+            this.screens.setMode(1);
             this.session = new Session(1);
           }
           this.goToGoal(this.session.goalIndex);
@@ -589,6 +592,7 @@ export class Game {
           if (!this.session) {
             if (!this.R) throw new Error('sim not ready');
             this.mode = 1;
+            this.screens.setMode(1);
             this.session = new Session(1);
             this.goToGoal(0);
           }

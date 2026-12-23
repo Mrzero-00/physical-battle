@@ -30,6 +30,8 @@ export interface Ghost {
   valid: boolean;
   reason: string | null;
   pickId: number | null;
+  targetGx: number;
+  targetGz: number;
 }
 
 export interface PlayerBuild {
@@ -83,9 +85,9 @@ export class BuildState {
     const action = resolveAction(this.goal, this.layout, p.kind, gx, gz, p.rot);
     if (action.type === 'pick') {
       const q = action.placement;
-      p.ghost = { kind: q.kind, gx: q.gx, gz: q.gz, yMm: q.yMm, rot: q.rot, state: 'pick', valid: true, reason: '집기', pickId: q.id };
+      p.ghost = { kind: q.kind, gx: q.gx, gz: q.gz, yMm: q.yMm, rot: q.rot, state: 'pick', valid: true, reason: '집기', pickId: q.id, targetGx: gx, targetGz: gz };
     } else if (action.type === 'place') {
-      p.ghost = { kind: p.kind, gx, gz, yMm: Math.round(action.check.y * 1000), rot: p.rot, state: 'place', valid: true, reason: null, pickId: null };
+      p.ghost = { kind: p.kind, gx, gz, yMm: Math.round(action.check.y * 1000), rot: p.rot, state: 'place', valid: true, reason: null, pickId: null, targetGx: gx, targetGz: gz };
     } else {
       const check = action.check;
       p.ghost = {
@@ -98,6 +100,8 @@ export class BuildState {
         valid: false,
         reason: check?.problem ? PROBLEM_LABELS[check.problem] : '남은 부품 없음',
         pickId: null,
+        targetGx: gx,
+        targetGz: gz,
       };
     }
     return p.ghost;
@@ -108,6 +112,8 @@ export class BuildState {
     const g = p.ghost;
     if (p.pose || !g) return 'reject';
     if (g.state === 'pick' && g.pickId !== null) {
+      const again = resolveAction(this.goal, this.layout, p.kind, g.targetGx, g.targetGz, p.rot);
+      if (again.type !== 'pick' || again.placement.id !== g.pickId) return 'reject';
       const removed = removePlacement(this.layout, g.pickId);
       if (!removed) return 'reject';
       p.kind = removed.kind;
