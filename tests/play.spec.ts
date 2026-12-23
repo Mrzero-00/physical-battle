@@ -230,6 +230,12 @@ async function waitHint(page: Page, player: number, step: string | null, message
   await expect.poll(async () => hintSteps(await diag(page))[player], { message: `${message} P${player + 1}`, intervals: [20], timeout: 3000 }).toBe(step);
 }
 
+async function walkUntilGhost(page: Page, key: string, state: 'place' | 'reject'): Promise<void> {
+  await page.keyboard.down(key);
+  await page.waitForFunction((want) => window.__THREE_GAME_DIAGNOSTICS__?.players[0].ghost?.state === want, state, { timeout: 5000 });
+  await page.keyboard.up(key);
+}
+
 async function expectNoGuide(page: Page, message: string): Promise<void> {
   const { guide } = await diag(page);
   expect([guide.hints.filter((h) => h !== null), guide.path, guide.ghost], `GD-7 ${message}`).toEqual([[], null, null]);
@@ -577,7 +583,7 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
 });
 
 test('GD-3·GD-5·GD-8~GD-10 네 명이 첫 빌드에서 각자 자기 키로 안내를 따라 한다', async ({ page }) => {
-  test.setTimeout(20_000);
+  test.setTimeout(22_000);
   const errors = collectErrors(page);
   await recordRuns(page);
   await installPads(page);
@@ -676,6 +682,13 @@ test('GD-3·GD-5·GD-8~GD-10 네 명이 첫 빌드에서 각자 자기 키로 �
     await page.keyboard.press('KeyC');
     await waitFrames(page);
   }
+  const sharing = await diag(page);
+  expect([sharing.players[0].selectedPart, sharing.players[1].selectedPart, sharing.budgetLeft.ramp], 'P1과 P2가 하나 남은 경사로를 고름').toEqual(['ramp', 'ramp', 1]);
+  await walkUntilGhost(page, 'KeyW', 'place');
+  await page.keyboard.press('KeyF');
+  await waitHint(page, 1, 'cycle', 'GD-2 남이 놓아서 고른 부품이 떨어지면 다시 바꾸기');
+  await page.keyboard.press('Semicolon');
+  await waitHint(page, 1, 'run', 'GD-2 바꾸면 하던 단계');
   await Promise.all([walkKeys(page, 0, [[-0.6, 2.4]]), walkPad(page, 3, 2, [[-0.6, 2.4]]), walkPad(page, 1, 3, [[-0.6, 2.4]])]);
   await page.keyboard.down('ArrowLeft');
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.art.characters[1].head?.x ?? Infinity) < (window.__THREE_GAME_DIAGNOSTICS__?.art.characters[0].head?.x ?? 0) + 40);
@@ -689,15 +702,26 @@ test('GD-3·GD-5·GD-8~GD-10 네 명이 첫 빌드에서 각자 자기 키로 �
   await setPad(page, 1, { buttons: { start: true } });
   await waitPhase(page, 'action');
   await setPad(page, 1, { buttons: { start: false } });
-  expect((await diag(page)).guide.path, 'GD-5 작동하면 점도 없음').toBeNull();
+  const watching = await diag(page);
+  expect(watching.guide.path, 'GD-5 작동하면 점도 없음').toBeNull();
+  await page.keyboard.down('ArrowDown');
   await Promise.all([walkKeys(page, 0, [[-1.2, 2.2]]), walkPad(page, 3, 2, [[0.4, 2.2]]), walkPad(page, 1, 3, [[2, 2.2]]), page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.run?.tick ?? 0) > 60)]);
+  await page.keyboard.up('ArrowDown');
+  const steps = (await diag(page)).players.map(({ position: { x, z } }, i) => Math.hypot(x - watching.players[i].position.x, z - watching.players[i].position.z));
+  expect(Math.min(...steps), `GD-10 네 명이 모두 걸음 ${JSON.stringify(steps)}`).toBeGreaterThan(0.5);
   const calls = Math.max(...(await runLog(page)).filter((s) => s.phase === 'action').map((s) => s.calls));
   expect(calls, 'GD-10 첫 작동').toBeLessThanOrEqual(300);
+  await setSpeed(page, 8);
+  await waitPhase(page, 'result');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'repair');
+  await waitFrames(page);
+  expect(hintSteps(await diag(page)), 'GD-2 손으로 작동해 봤으면 수리에서 작동이 나오지 않음').toEqual([null, null, null, null]);
   expect(errors).toEqual([]);
 });
 
 test('GD-4~GD-7·GD-9 혼자 시작해 시간이 다 된 작동을 수리하고, 한 번 끼어든 뒤에는 안내가 나오지 않는다', async ({ page }) => {
-  test.setTimeout(25_000);
+  test.setTimeout(23_000);
   const errors = collectErrors(page);
   await installPads(page);
   await openGame(page);
@@ -727,17 +751,39 @@ test('GD-4~GD-7·GD-9 혼자 시작해 시간이 다 된 작동을 수리하고,
   expect(await ghostTravel(page, 300), 'GD-5 줄인 움직임').toBeLessThan(0.01);
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setReducedMotion(false));
 
+  const text = async () => (await diag(page)).guide.hints[0]?.text;
+  await walkUntilGhost(page, 'KeyA', 'reject');
+  await waitHint(page, 0, 'place', 'GD-3 걸으면 놓기');
+  expect(await text(), 'GD-2 누르기 전에는 놓기').toBe('놓기');
+  await page.keyboard.press('KeyF');
+  await expect.poll(text, { message: 'GD-2 거절되면 빈 곳으로', intervals: [20] }).toBe('빈 곳으로');
+  await walkUntilGhost(page, 'KeyD', 'place');
+  await expect.poll(text, { message: 'GD-2 빈 곳에 오면 다시 놓기', intervals: [20] }).toBe('놓기');
+  for (const [key, next] of [['KeyF', 'cycle'], ['KeyR', 'freeze'], ['KeyC', 'release']] as const) {
+    await page.keyboard.press(key);
+    await waitHint(page, 0, next, `GD-2 ${key} 다음. 아까 돌려 봤으니 돌리기는 건너뜀`);
+  }
+  while ((await diag(page)).players[0].frozen) {
+    await page.keyboard.press('KeyC');
+    await waitFrames(page);
+  }
+  await waitHint(page, 0, null, 'GD-2 하나만 놓았고 시간이 남았으면 작동은 아직');
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(59));
+  await waitHint(page, 0, 'run', 'GD-2 60초 안쪽이면 작동');
+
   await startRun(page, { placements: [], bodies: [] }, 8);
   await waitPhase(page, 'result');
   await expectNoGuide(page, '결과');
   await page.keyboard.press('Space');
   await waitPhase(page, 'repair');
   await waitFrames(page);
-  expect((await diag(page)).guide, 'GD-7 수리에서는 안 한 단계만').toMatchObject({ hints: [{ step: 'walk' }], path: null, ghost: null });
+  expect((await diag(page)).guide, 'GD-7 수리에서는 안 한 단계만. 시간이 다 된 작동은 한 것이 아님').toMatchObject({ hints: [{ step: 'run' }], path: null, ghost: null });
 
   await startRun(page, rescue('puff'), 8);
   await waitLastChance(page);
   await waitHint(page, 0, 'mark', 'GD-6 멀면 빨간 표시로');
+  await expect(page.locator('.banner.visible')).toHaveCount(0);
+  await waitFrames(page, 12);
   await expectApart(page, '마지막 기회');
   await shot(page, 'guide-chance', PARTY);
   await walkKeys(page, 0, [[-1.9, 1], [-1.9, -1.81], [-0.55, -1.81]]);
@@ -1349,6 +1395,11 @@ test('CL-4~CL-9·CL-12 네 명이 한꺼번에 살린 작동을 클립으로 저
   expect(ending.at(-1)?.roomRight ?? 0, 'CL-6 방이 카드 왼쪽에 들어옴').toBeLessThan(656);
   expect(Math.max(...samples.map((s) => s.calls)), 'CL-6 그리기').toBeLessThanOrEqual(300);
   expect(samples.flatMap((s) => s.clip.texts).filter((t) => t.x < 0 || t.y < 0 || t.x + t.width > 1280 || t.y + t.height > 720), 'CL-8 화면 밖으로 나간 글자').toEqual([]);
+  const shifts = saved.players.flatMap(({ position }, i) => {
+    const above = samples.filter((s) => s.clip.state === 'run').map((s) => onFloor(s, position).y - (s.clip.texts.find((t) => t.text === `P${i + 1}`)?.y ?? NaN));
+    return above.slice(1).map((y, k) => Math.abs(y - above[k]));
+  });
+  expect(Math.max(...shifts), 'GD-8 점프하는 순간에도 이름표가 튀거나 사라지지 않음').toBeLessThan(15);
 
   const cardAt = ending[0].clip.seconds;
   const help = await file.picture(helping[3].clip.seconds, `${PARTY}/clip-nudge`);

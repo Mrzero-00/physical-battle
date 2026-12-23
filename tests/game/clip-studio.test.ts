@@ -1,4 +1,4 @@
-// CL-3·CL-9·CL-10 클립 촬영 테스트 (소리 기다리기, 녹화가 시작돼야 작동 시작, 시간 제한, 저장하거나 버리는 규칙)
+// CL-3·CL-9·CL-10·GD-8 클립 촬영 테스트 (소리 기다리기, 녹화가 시작돼야 작동 시작, 시간 제한, 저장하거나 버리는 규칙, 가려졌던 글자)
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Sfx } from '../../src/audio/Sfx';
 import { ClipStudio } from '../../src/game/clipStudio';
@@ -176,4 +176,28 @@ describe('끝', () => {
     clips.open(PLAN);
     expect(clips.diagnostics(null)).toMatchObject({ state: 'ready', hash: null, matches: null, problem: null, file: null, seconds: 0 });
   });
+});
+
+test('GD-8 가려졌던 이름표는 클립의 1초 뒤에 돌아오고, 새 클립은 앞 클립의 것을 잊는다', () => {
+  const ctx = new Proxy({ measureText: (text: string) => ({ width: text.length * 20 }) }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) });
+  const canvas = { getContext: () => ctx, captureStream: () => ({ getVideoTracks: () => ['picture'] }) };
+  const clips = new ClipStudio(canvas as unknown as HTMLCanvasElement, {} as HTMLCanvasElement, { openTap: () => [] } as unknown as Sfx);
+  const named = (x: number, y: number) => {
+    clips.draw({ goal: 'TV 켜기', stages: 1, fast: false, heads: [{ x, y }], calls: [], grandpa: null, stuck: null, card: null });
+    return clips.diagnostics(null).texts.some((t) => t.text === 'P1');
+  };
+  const later = (ms: number) => {
+    now += ms;
+    clips.update();
+  };
+  clips.open(PLAN);
+  clips.update();
+  expect([named(640, 400), named(200, 120)]).toEqual([true, false]);
+  later(900);
+  expect(named(640, 400)).toBe(false);
+  later(100);
+  expect(named(640, 400)).toBe(true);
+  expect(named(200, 120)).toBe(false);
+  clips.open(PLAN);
+  expect(named(640, 400)).toBe(true);
 });

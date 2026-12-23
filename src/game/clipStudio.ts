@@ -38,6 +38,7 @@ export class ClipStudio {
   matches: boolean | null = null;
   private readonly recorder = new ClipRecorder();
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly covered = new Map<string, number>();
   private plates: Plate[] = [];
   private seconds = 0;
   private openedAt = 0;
@@ -76,6 +77,7 @@ export class ClipStudio {
     this.problem = null;
     this.hash = null;
     this.matches = null;
+    this.covered.clear();
     this.seconds = 0;
     this.rolledAt = null;
     this.openedAt = performance.now();
@@ -124,7 +126,7 @@ export class ClipStudio {
   }
 
   draw(view: ClipView): void {
-    this.plates = layoutClip(view, measureWith(this.ctx));
+    this.plates = layoutClip(view, measureWith(this.ctx), this.seconds, this.covered);
     this.ctx.drawImage(this.picture, 0, 0, CLIP_SIZE.width, CLIP_SIZE.height);
     drawPlates(this.ctx, this.plates);
   }

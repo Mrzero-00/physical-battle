@@ -326,8 +326,8 @@ export class CharacterRig {
     this.ring.rotation.y = (aim ?? this.yaw) - this.yaw;
   }
 
-  headHeight(): number {
-    return this.lift + BODY_BOTTOM + BODY_HEIGHT * this.squash;
+  headHeight(still = false): number {
+    return BODY_BOTTOM + (still ? BODY_HEIGHT : this.lift + BODY_HEIGHT * this.squash);
   }
 
   direction(): { x: number; z: number } {

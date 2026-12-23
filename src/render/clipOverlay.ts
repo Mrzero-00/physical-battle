@@ -1,7 +1,7 @@
 // 클립 화면 구성 (글자 판의 자리 계산과 그리기, 카메라 맞춤)
 import { GAME_NAME } from '../brand';
 import { CLIP_COLORS, PLAYER_COLORS } from './palette';
-import { TAG_GAP, clampBox, inView, overlaps, stackTags } from './tagStack';
+import { TAG_GAP, clampBox, inView, overlaps, stackTags, type Box } from './tagStack';
 
 export const CLIP_SIZE = { width: 1280, height: 720 };
 export const CLIP_CARD = { x: 656, y: 60, width: 596, height: 600 };
@@ -19,6 +19,7 @@ const LINE = 1.2;
 const BASELINE = 0.36;
 const BORDER = 5;
 const HEAD_WIDE = 84;
+const AWAY_SECONDS = 1;
 const RADIUS = 28;
 
 export type Measure = (text: string, size: number) => number;
@@ -152,7 +153,7 @@ function callPlates({ calls, fast }: ClipView, measure: Measure): Plate[] {
   });
 }
 
-export function layoutClip(view: ClipView, measure: Measure): Plate[] {
+export function layoutClip(view: ClipView, measure: Measure, seconds = 0, covered = new Map<string, number>()): Plate[] {
   const { plate: white, ink, muted, danger, sleep } = CLIP_COLORS;
   if (view.card) {
     const card = cardPlate(view, view.card, measure);
@@ -169,13 +170,20 @@ export function layoutClip(view: ClipView, measure: Measure): Plate[] {
     put(name, EDGE, CLIP_SIZE.height - EDGE - name.height),
     ...callPlates(view, measure),
   ];
-  const tags = view.solo ? [] : nameTags(view.heads, measure).filter((tag) => !plates.some((p) => overlaps(p, tag)));
+  const clear = (plate: Plate, others: Box[]) => {
+    const { text } = plate.runs[0];
+    const back = () => seconds - (covered.get(text) ?? -Infinity) >= AWAY_SECONDS;
+    const slack = back() ? 0 : plate.height;
+    if (others.some((p) => overlaps(p, plate, slack))) covered.set(text, seconds);
+    return back();
+  };
+  const tags = view.solo ? [] : nameTags(view.heads, measure).filter((tag) => clear(tag, plates));
   if (view.grandpa && inView(view.grandpa, CLIP_SIZE)) {
     const { x, y, awake } = view.grandpa;
     const plate = awake ? plateOf([{ text: '!', size: 44, color: white }], measure, danger) : plateOf([{ text: 'Zzz', size: 44, color: sleep }], measure);
     const sound = put(plate, x - plate.width / 2, y - plate.height / 2);
     const heads = view.heads.flatMap((h) => (h ? [{ x: h.x - HEAD_WIDE / 2, y: h.y, width: HEAD_WIDE, height: HEAD_WIDE }] : []));
-    if (![...tags, ...plates, ...heads].some((p) => overlaps(p, sound))) plates.unshift(sound);
+    if (clear(sound, [...tags, ...plates, ...heads])) plates.unshift(sound);
   }
   return [...tags, ...plates];
 }

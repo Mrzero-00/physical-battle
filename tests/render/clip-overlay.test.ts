@@ -1,4 +1,4 @@
-// CL-6·CL-8 클립 화면 테스트 (글자 크기·자리·대비·이름표 겹침·줄바꿈, 카메라 맞춤)
+// CL-6·CL-8·GD-8 클립 화면 테스트 (글자 크기·자리·대비·이름표 겹침·깜빡임·줄바꿈, 카메라 맞춤)
 import { describe, expect, test } from 'vitest';
 import { CLIP_CARD, CLIP_SIZE, fitClip, layoutClip, type ClipView, type Plate } from '../../src/render/clipOverlay';
 import { CLIP_COLORS, PLAYER_COLORS } from '../../src/render/palette';
@@ -129,6 +129,23 @@ describe('CL-8 작동 부분의 글자', () => {
     const names = (x: number, y: number) => texts(layout({ heads: [{ x, y }, { x: 640, y: 360 }], calls })).filter((t) => t.size === 36).map((t) => t.text);
     expect(names(200, 300), '비어 있는 곳').toEqual(['P1', 'P2']);
     for (const [x, y, plate] of [[200, 120, '목표'], [1160, 130, '단계'], [90, 700, '게임 이름'], [640, 660, '개입 문구']] as const) expect(names(x, y), plate).toEqual(['P2']);
+  });
+
+  test('가려졌던 글자는 제 높이보다 멀리 벗어난 지 1초가 지나야 돌아와서 깜빡이지 않는다', () => {
+    const covered = new Map<string, number>();
+    const [under, near, free, away, beside] = [[200, 120], [200, 170], [640, 300], [400, 500], [900, 250]].map(([x, y]) => ({ x, y }));
+    const at = (seconds: number, p1: typeof free, p2 = away, awake = false) =>
+      texts(layoutClip({ ...RUN, heads: [p1, p2], grandpa: { x: 900, y: 300, awake } }, measure, seconds, covered)).map((t) => t.text).filter((t) => /^(P\d|Zzz|!)$/.test(t)).join(' ');
+    expect(at(0, near), '가려진 적이 없으면 판 가까이에서도 보임').toBe('P1 P2 Zzz');
+    expect(at(0.2, under)).toBe('P2 Zzz');
+    expect(at(1.1, free), '0.9초').toBe('P2 Zzz');
+    expect(at(1.2, under), '다시 가려지면 처음부터 셈').toBe('P2 Zzz');
+    expect(at(2.1, free)).toBe('P2 Zzz');
+    expect(at(2.2, free), '1초').toBe('P1 P2 Zzz');
+    expect(at(2.3, near), '돌아온 뒤에는 다시 판 가까이까지').toBe('P1 P2 Zzz');
+    expect([at(3, under), at(3.9, near), at(4.5, near), at(5.4, free), at(5.5, free)], '빠진 동안 판에서 제 높이 안쪽이면 벗어난 것이 아님').toEqual(['P2 Zzz', 'P2 Zzz', 'P2 Zzz', 'P2 Zzz', 'P1 P2 Zzz']);
+    expect([at(6, free, beside), at(6.5, free)], '옆 사람에게 가려진 소리').toEqual(['P1 P2', 'P1 P2']);
+    expect(at(6.6, free, away, true), '깨어난 순간의 소리는 다른 글자라 바로 보임').toBe('P1 P2 !');
   });
 });
 

@@ -80,6 +80,17 @@ describe('AP-9 캐릭터와 포즈', () => {
     expect(slump.squash[slump.squash.length - 1]).toBeLessThanOrEqual(0.92);
   });
 
+  test('GD-8 머리 높이는 점프할 때 크게 오르내리지만, 클립의 이름표가 쓰는 선 키는 그대로다', () => {
+    const rig = new CharacterRig(PLAYER_COLORS[0], 1);
+    const heights = Array.from({ length: 30 }, () => {
+      run(rig, 'stomp', 1 / 60);
+      return [rig.headHeight(), rig.headHeight(true)];
+    });
+    const [moving, still] = [0, 1].map((k) => heights.map((h) => h[k]));
+    expect(Math.max(...moving) - Math.min(...moving)).toBeGreaterThan(0.4);
+    expect(new Set(still)).toEqual(new Set([new CharacterRig(PLAYER_COLORS[0], 1).headHeight()]));
+  });
+
   test('AP-10 가만히 있다가 한 번 누르면 이동 방향으로 끝까지 돌고, 잠시 뒤 다시 카메라를 본다', () => {
     const rig = new CharacterRig(PLAYER_COLORS[0], 6);
     const step = (seconds: number, interacted = false) => {
