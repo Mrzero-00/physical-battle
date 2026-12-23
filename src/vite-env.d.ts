@@ -47,6 +47,7 @@ interface ThreeGameDiagnostics {
   session: { totalStars: number; goals: Record<string, unknown>[] };
   audio: { place: number; impact: number; squeak: number; fan: number; success: number; fail: number };
   gamepads: number;
+  art: import('./render/Stage').ArtState;
 }
 
 interface ThreeGameTestHooks {

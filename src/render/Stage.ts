@@ -1,14 +1,18 @@
-// 거실 디오라마 장면 (카메라·조명·방·소품·배치·고스트·캐릭터·작동 동기화)
+// 거실 디오라마 장면 (카메라·조명·방·소품·배치·고스트·캐릭터·연출·작동 동기화)
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createRenderer } from '../core/Renderer';
-import type { GoalDef } from '../sim/data/goals';
-import { PARTS, POSES, type PartKind } from '../sim/data/parts';
-import { FURNITURE, PROPS, ROOM, type Box3 } from '../sim/data/room';
+import type { GoalDef, TargetProp } from '../sim/data/goals';
+import { PARTS, POSES, type PartKind, type PoseKind } from '../sim/data/parts';
+import { PROPS, ROOM } from '../sim/data/room';
 import { gridPosition, type Layout } from '../sim/layout';
 import { vec, type Vec3 } from '../sim/math';
 import type { PropState, RunSim } from '../sim/run';
-import { bodyGroup, characterGroup, ghostMaterial, placeGroup, solidGroup, solidMaterial, wedgeGeometry } from './meshes';
+import { CharacterRig, type Mood } from './character';
+import { Effects } from './effects';
+import { bodyGroup, cachedGeometry, fixtureGroup, ghostMaterial, mergePainted, paintedMaterial, partStyle, placeGroup, poseStyle, setFace, solidGroup } from './meshes';
+import { LIGHT_COLORS, LIGHT_LEVELS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from './palette';
+import { buildPropNodes, candleDishGeometry, furniturePieces, roomShellGeometry, showProps, type PropNodes } from './room';
 
 export type CameraMode = 'overview' | 'action' | 'follow' | 'result';
 
@@ -24,17 +28,42 @@ export interface GhostView {
 export interface CharacterView {
   x: number;
   z: number;
-  yaw: number;
+  gameYaw: number;
   visible: boolean;
-  bob: number;
+  frozen: boolean;
+  interacted: boolean;
+  mood: Mood;
 }
 
-const PLAYER_COLORS = ['#ff7a5c', '#3cc6b4'];
+export interface ArtCharacter {
+  visible: boolean;
+  frozen: boolean;
+  mood: Mood;
+  squash: number;
+  lift: number;
+  blinks: number;
+  eyesOpen: boolean;
+  faceCamera: number;
+  faceMove: number;
+  head: { x: number; y: number } | null;
+}
+
+export interface ArtState {
+  background: string;
+  characters: ArtCharacter[];
+  props: { grandpa: 'sleep' | 'awake'; candle: 'lit' | 'out'; tv: 'off' | 'on' };
+  fx: { confettiBursts: number; dustPuffs: number; active: number; capacity: number };
+}
+
 const CAMERA_DIR = new THREE.Vector3(1, 1.2, 1.3).normalize();
+const CAMERA_YAW = Math.atan2(-CAMERA_DIR.z, CAMERA_DIR.x);
 const BASE_TARGET = new THREE.Vector3(0, 0.55, -0.1);
 const SCREEN_RIGHT = new THREE.Vector3(CAMERA_DIR.z, 0, -CAMERA_DIR.x).normalize();
 const SCREEN_UP = new THREE.Vector3().crossVectors(SCREEN_RIGHT, CAMERA_DIR.clone().negate()).normalize();
 const FIT_MARGIN = 0.35;
+const IMPACT_GAP = 0.15;
+const HOP_SECONDS = 0.7;
+const FAN_SPIN = 25;
 const ROOM_POINTS: Vec3[] = [
   vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.minZ - 0.15),
   vec(ROOM.maxX, ROOM.wallHeight, ROOM.minZ - 0.15),
@@ -44,20 +73,11 @@ const ROOM_POINTS: Vec3[] = [
   vec(ROOM.minX, -0.2, ROOM.maxZ),
   vec(ROOM.maxX, -0.2, ROOM.maxZ),
 ];
-
-function coloredBox(box: Box3, color: string): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z);
-  g.translate((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2);
-  const c = new THREE.Color(color);
-  const colors = new Float32Array(g.attributes.position.count * 3);
-  for (let i = 0; i < g.attributes.position.count; i++) colors.set([c.r, c.g, c.b], i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return g.index ? g.toNonIndexed() : g;
-}
-
-function box3(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Box3 {
-  return { min: vec(minX, minY, minZ), max: vec(maxX, maxY, maxZ) };
-}
+const TARGET_SPOTS: Record<TargetProp, Vec3> = {
+  candle: PROPS.candle.base,
+  grandpa: vec(PROPS.grandpa.center.x, 0.46, PROPS.grandpa.center.z),
+  tv_button: vec(-4.12, 0.02, 1.5),
+};
 
 interface RunVisual {
   entity: number;
@@ -66,27 +86,53 @@ interface RunVisual {
   blades: THREE.Object3D | null;
 }
 
+const ghostMaterials = new Map<string, THREE.MeshStandardMaterial>();
+const padMaterials = new Map<string, THREE.MeshBasicMaterial>();
+
+function ghostMaterialFor(color: string): THREE.MeshStandardMaterial {
+  let material = ghostMaterials.get(color);
+  if (!material) {
+    material = ghostMaterial(color);
+    ghostMaterials.set(color, material);
+  }
+  return material;
+}
+
+function padMaterialFor(color: string): THREE.MeshBasicMaterial {
+  let material = padMaterials.get(color);
+  if (!material) {
+    material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
+    padMaterials.set(color, material);
+  }
+  return material;
+}
+
+function clamp(value: number, limit: number): number {
+  return Math.max(-limit, Math.min(limit, value));
+}
+
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.1, 100);
   cameraMode: CameraMode = 'overview';
 
-  private readonly staticRoot = new THREE.Group();
+  private readonly effects = new Effects();
   private readonly layoutRoot = new THREE.Group();
   private readonly goalRoot = new THREE.Group();
   private readonly runRoot = new THREE.Group();
-  private readonly markers = new THREE.Group();
   private readonly ghosts: THREE.Group[] = [new THREE.Group(), new THREE.Group()];
   private readonly ghostKeys = ['', ''];
-  private readonly characters: THREE.Group[];
-  private readonly candle: THREE.Group;
-  private readonly flame: THREE.Mesh;
-  private readonly smoke: THREE.Mesh[] = [];
-  private readonly tvScreen: THREE.Mesh;
+  private readonly rigs: CharacterRig[];
+  private readonly nodes: PropNodes;
   private readonly glowRings: THREE.Mesh[] = [];
   private readonly arrows: THREE.Mesh[] = [];
+  private readonly glowMaterial = new THREE.MeshBasicMaterial({ color: STATUS_COLORS.glow, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+  private readonly arrowMaterial = new THREE.MeshBasicMaterial({ color: STATUS_COLORS.glow });
   private readonly breakMarker: THREE.Group;
+  private readonly lastImpact = new Map<number, number>();
+  private views: CharacterView[] = [];
+  private poses: (THREE.Object3D | null)[] = [null, null];
   private runVisuals: RunVisual[] = [];
   private starterGroup: THREE.Group | null = null;
   private overviewTarget = BASE_TARGET.clone();
@@ -96,133 +142,59 @@ export class Stage {
   private zoom = 1;
   private viewWidth = 16;
   private viewHeight = 9.6;
-  private smokeAge = -1;
+  private reduced = false;
+  private clock = 0;
+  private hopLeft = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = createRenderer(canvas);
-    this.scene.background = new THREE.Color('#2b2233');
-    this.scene.add(this.staticRoot, this.layoutRoot, this.goalRoot, this.runRoot, this.markers, ...this.ghosts);
+    this.scene.background = new THREE.Color(SCENE_COLORS.background);
     this.buildLights();
-    this.buildRoom();
-    this.tvScreen = this.buildTv();
-    this.buildGrandpa();
-    const candle = this.buildCandle();
-    this.candle = candle.group;
-    this.flame = candle.flame;
-    this.characters = PLAYER_COLORS.map((c) => {
-      const g = characterGroup(c);
-      this.scene.add(g);
-      return g;
-    });
+    const shell = new THREE.Mesh(roomShellGeometry(), paintedMaterial());
+    shell.receiveShadow = true;
+    const furniture = new THREE.Mesh(mergePainted(furniturePieces().map((p) => p.geometry)), paintedMaterial());
+    furniture.castShadow = true;
+    furniture.receiveShadow = true;
+    const dish = new THREE.Mesh(candleDishGeometry(), paintedMaterial());
+    dish.receiveShadow = true;
+    this.nodes = buildPropNodes();
     this.breakMarker = this.buildBreakMarker();
-    this.markers.add(this.breakMarker);
+    this.rigs = PLAYER_COLORS.map((color, i) => new CharacterRig(color, 11 + i * 18));
+    for (const rig of this.rigs) rig.root.visible = false;
+    this.scene.add(shell, furniture, dish, this.nodes.grandpa.root, this.nodes.candle.root, this.nodes.tv.root);
+    this.scene.add(this.layoutRoot, this.goalRoot, this.runRoot, this.breakMarker, this.effects.group, ...this.ghosts, ...this.rigs.map((r) => r.root));
     this.resize();
     this.target.copy(this.overviewTarget);
   }
 
   private buildLights(): void {
-    const hemi = new THREE.HemisphereLight('#fff4e6', '#6b5a7a', 1.15);
-    const sun = new THREE.DirectionalLight('#fff1dc', 2.1);
-    sun.position.set(5, 11, 7);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const environment = new RoomEnvironment();
+    this.scene.environment = pmrem.fromScene(environment, 0.04).texture;
+    this.scene.environmentIntensity = LIGHT_LEVELS.environment;
+    environment.dispose();
+    pmrem.dispose();
+    const hemi = new THREE.HemisphereLight(LIGHT_COLORS.sky, LIGHT_COLORS.ground, LIGHT_LEVELS.hemisphere);
+    const sun = new THREE.DirectionalLight(LIGHT_COLORS.sun, LIGHT_LEVELS.sun);
+    sun.position.set(-4, 12, 8);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    const s = sun.shadow.camera;
-    s.left = -9;
-    s.right = 9;
-    s.top = 9;
-    s.bottom = -9;
-    s.near = 1;
-    s.far = 40;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.02;
-    this.scene.add(hemi, sun);
-  }
-
-  private buildRoom(): void {
-    const { minX, maxX, minZ, maxZ, wallHeight } = ROOM;
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(maxX - minX, 0.2, maxZ - minZ), solidMaterial('#d9b48a', 0.8));
-    floor.position.set((minX + maxX) / 2, -0.1, (minZ + maxZ) / 2);
-    floor.receiveShadow = true;
-    const rug = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.01, 3), solidMaterial('#c97b6b', 0.95));
-    rug.position.set(0, 0.006, 0.4);
-    rug.receiveShadow = true;
-    const walls = mergeGeometries([
-      coloredBox(box3(minX - 0.15, 0, minZ - 0.15, maxX, wallHeight, minZ), '#f1e2cb'),
-      coloredBox(box3(minX - 0.15, 0, minZ, minX, wallHeight, maxZ), '#e9d5b8'),
-      coloredBox(box3(minX, 0, minZ, maxX, 0.12, minZ + 0.04), '#b98d62'),
-      coloredBox(box3(minX, 0, minZ, minX + 0.04, 0.12, maxZ), '#b98d62'),
-      coloredBox(box3(-0.9, 1.3, minZ, 0.9, 2.5, minZ + 0.03), '#ffffff'),
-      coloredBox(box3(-0.8, 1.4, minZ + 0.01, 0.8, 2.4, minZ + 0.04), '#a9dcf5'),
-      coloredBox(box3(minX, 1.5, -0.4, minX + 0.03, 2.3, 0.6), '#f7c873'),
-    ]);
-    const wallMesh = new THREE.Mesh(walls, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
-    wallMesh.receiveShadow = true;
-    const furniture = mergeGeometries(FURNITURE.filter((f) => f.id !== 'tv').map((f) => coloredBox(f.box, f.color)));
-    const furnitureMesh = new THREE.Mesh(furniture, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }));
-    furnitureMesh.castShadow = true;
-    furnitureMesh.receiveShadow = true;
-    this.staticRoot.add(floor, rug, wallMesh, furnitureMesh);
-  }
-
-  private buildTv(): THREE.Mesh {
-    const tvDef = FURNITURE.find((f) => f.id === 'tv');
-    if (!tvDef) throw new Error('tv');
-    const tv = new THREE.Mesh(
-      mergeGeometries([coloredBox(tvDef.box, tvDef.color), coloredBox(PROPS.tvButton.button, '#e63946')]),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }),
-    );
-    tv.castShadow = true;
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.08, 0.68), new THREE.MeshStandardMaterial({ color: '#15171c', emissive: '#000000', roughness: 0.3 }));
-    screen.position.set(tvDef.box.max.x + 0.002, (tvDef.box.min.y + tvDef.box.max.y) / 2, (tvDef.box.min.z + tvDef.box.max.z) / 2);
-    screen.rotation.y = Math.PI / 2;
-    this.staticRoot.add(tv, screen);
-    return screen;
-  }
-
-  private buildGrandpa(): void {
-    const g = PROPS.grandpa;
-    const group = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(g.radius, g.halfHeight * 2, 6, 14), solidMaterial('#8fb3d9', 0.7));
-    body.position.set(g.center.x, g.center.y - 0.05, g.center.z);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), solidMaterial('#f2c9a0', 0.6));
-    head.position.set(g.head.x - 0.05, g.head.y + 0.05, g.head.z);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.32, 14), solidMaterial('#d94848', 0.7));
-    cap.position.set(g.head.x - 0.02, g.head.y + 0.3, g.head.z);
-    cap.rotation.z = 0.5;
-    const beard = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.2), solidMaterial('#f5f1ea', 0.8));
-    beard.position.set(g.head.x - 0.24, g.head.y - 0.02, g.head.z);
-    for (const m of [body, head, cap, beard]) m.castShadow = true;
-    group.add(body, head, cap, beard);
-    this.staticRoot.add(group);
-  }
-
-  private buildCandle(): { group: THREE.Group; flame: THREE.Mesh } {
-    const c = PROPS.candle;
-    const group = new THREE.Group();
-    const wax = new THREE.Mesh(new THREE.CylinderGeometry(c.radius, c.radius, c.halfHeight * 2, 14), solidMaterial('#fff4d6', 0.5));
-    wax.castShadow = true;
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.045, 0.14, 10),
-      new THREE.MeshStandardMaterial({ color: '#ffb347', emissive: '#ff8c1a', emissiveIntensity: 2.4 }),
-    );
-    flame.position.y = c.halfHeight + 0.08;
-    group.add(wax, flame);
-    group.position.set(c.base.x, c.base.y + c.halfHeight, c.base.z);
-    for (let i = 0; i < 4; i++) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.05 + i * 0.012, 8, 6), new THREE.MeshBasicMaterial({ color: '#9a9aa6', transparent: true, opacity: 0 }));
-      puff.visible = false;
-      this.smoke.push(puff);
-      this.staticRoot.add(puff);
-    }
-    this.scene.add(group);
-    return { group, flame };
+    sun.shadow.intensity = LIGHT_LEVELS.shadow;
+    sun.shadow.radius = 5;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
+    Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 40 });
+    const fill = new THREE.DirectionalLight(LIGHT_COLORS.fill, LIGHT_LEVELS.fill);
+    fill.position.set(9, 5, 1);
+    this.scene.add(hemi, sun, fill);
   }
 
   private buildBreakMarker(): THREE.Group {
     const group = new THREE.Group();
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.42, 28), new THREE.MeshBasicMaterial({ color: '#e63946', side: THREE.DoubleSide }));
+    const material = new THREE.MeshBasicMaterial({ color: STATUS_COLORS.reject, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.42, 32), material);
     ring.rotation.x = -Math.PI / 2;
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.32, 12), new THREE.MeshBasicMaterial({ color: '#e63946' }));
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.32, 16), material);
     cone.rotation.x = Math.PI;
     cone.position.y = 0.75;
     cone.name = 'cone';
@@ -236,52 +208,49 @@ export class Stage {
     this.glowRings.length = 0;
     this.arrows.length = 0;
     for (const fx of goal.fixtures) {
-      const geometry = fx.shape.type === 'wedge' ? wedgeGeometry(fx.shape.halfLength, fx.shape.halfWidth, fx.shape.height) : new THREE.BoxGeometry(1, 1, 1);
-      const mesh = new THREE.Mesh(geometry, solidMaterial(fx.color, 0.5));
-      placeGroup(mesh, { offset: vec(0, 0, 0) }, fx.position, fx.rot);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.goalRoot.add(mesh);
+      const group = fixtureGroup(fx.id, fx.shape);
+      placeGroup(group, { offset: vec(0, 0, 0) }, fx.position, fx.rot);
+      this.goalRoot.add(group);
     }
-    const def = PARTS[goal.starter.kind];
-    this.starterGroup = solidGroup(def, def.color, goal.starter.position, goal.starter.rot);
+    this.starterGroup = solidGroup(PARTS[goal.starter.kind], partStyle(goal.starter.kind), goal.starter.position, goal.starter.rot);
     this.goalRoot.add(this.starterGroup);
-    const targetPos =
-      goal.target === 'candle' ? PROPS.candle.base : goal.target === 'grandpa' ? vec(PROPS.grandpa.center.x, 0.46, PROPS.grandpa.center.z) : vec(-4.12, 0.02, 1.5);
-    for (const pos of [goal.starter.position, targetPos]) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.5, 32), new THREE.MeshBasicMaterial({ color: '#ffd23f', transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
+    for (const spot of [goal.starter.position, TARGET_SPOTS[goal.target]]) {
+      const ring = new THREE.Mesh(
+        cachedGeometry('glow-ring', () => new THREE.RingGeometry(0.34, 0.5, 40)),
+        this.glowMaterial,
+      );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(pos.x, pos.y + 0.02, pos.z);
-      const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.3, 12), new THREE.MeshBasicMaterial({ color: '#ffd23f' }));
+      ring.position.set(spot.x, spot.y + 0.03, spot.z);
+      const arrow = new THREE.Mesh(
+        cachedGeometry('glow-arrow', () => new THREE.ConeGeometry(0.13, 0.3, 16)),
+        this.arrowMaterial,
+      );
       arrow.rotation.x = Math.PI;
-      arrow.position.set(pos.x, pos.y + 1.0, pos.z);
-      arrow.userData.baseY = pos.y + 1.0;
+      arrow.position.set(spot.x, spot.y + 1, spot.z);
+      arrow.userData.baseY = spot.y + 1;
       this.glowRings.push(ring);
       this.arrows.push(arrow);
       this.goalRoot.add(ring, arrow);
     }
   }
 
-  setGlow(on: boolean, time: number): void {
-    const pulse = 0.55 + 0.4 * Math.sin(time * 5);
-    for (const r of this.glowRings) {
-      r.visible = on;
-      (r.material as THREE.MeshBasicMaterial).opacity = pulse;
-    }
-    for (const a of this.arrows) {
-      a.visible = on;
-      a.position.y = (a.userData.baseY as number) + 0.12 * Math.sin(time * 4);
+  setGlow(on: boolean): void {
+    this.glowMaterial.opacity = 0.55 + 0.4 * Math.sin(this.clock * 5);
+    for (const ring of this.glowRings) ring.visible = on;
+    for (const arrow of this.arrows) {
+      arrow.visible = on;
+      arrow.position.y = (arrow.userData.baseY as number) + 0.12 * Math.sin(this.clock * 4);
     }
   }
 
   setLayout(layout: Layout): void {
     this.layoutRoot.clear();
-    for (const p of layout.placements) {
-      const def = PARTS[p.kind];
-      this.layoutRoot.add(solidGroup(def, def.color, gridPosition(p.gx, p.gz, p.yMm), p.rot));
-    }
+    this.poses = [null, null];
+    for (const p of layout.placements) this.layoutRoot.add(solidGroup(PARTS[p.kind], partStyle(p.kind), gridPosition(p.gx, p.gz, p.yMm), p.rot));
     for (const b of layout.bodies) {
-      this.layoutRoot.add(solidGroup(POSES[b.pose], PLAYER_COLORS[b.player], gridPosition(b.gx, b.gz, b.yMm), b.rot));
+      const group = solidGroup(POSES[b.pose], poseStyle(b.pose, b.player), gridPosition(b.gx, b.gz, b.yMm), b.rot);
+      this.poses[b.player] = group;
+      this.layoutRoot.add(group);
     }
   }
 
@@ -292,7 +261,7 @@ export class Stage {
       this.ghostKeys[player] = '';
       return;
     }
-    const tint = view.state === 'place' ? color : view.state === 'pick' ? '#ffd23f' : '#e63946';
+    const tint = view.state === 'place' ? color : view.state === 'pick' ? STATUS_COLORS.pick : STATUS_COLORS.reject;
     const key = `${view.kind}:${tint}:${view.gx}:${view.gz}:${view.yMm}:${view.rot}`;
     group.visible = true;
     if (key === this.ghostKeys[player]) return;
@@ -300,27 +269,21 @@ export class Stage {
     group.clear();
     const def = PARTS[view.kind];
     const origin = gridPosition(view.gx, view.gz, view.yMm);
-    group.add(solidGroup(def, tint, origin, view.rot, ghostMaterial(tint)));
     const pad = new THREE.Mesh(
-      new THREE.PlaneGeometry(def.halfX * 2 + 0.12, def.halfZ * 2 + 0.12),
-      new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide }),
+      cachedGeometry('ghost-pad', () => new THREE.PlaneGeometry(1, 1)),
+      padMaterialFor(tint),
     );
     pad.rotation.x = -Math.PI / 2;
+    pad.scale.set(def.halfX * 2 + 0.12, def.halfZ * 2 + 0.12, 1);
     const holder = new THREE.Group();
-    holder.position.set(origin.x, origin.y + 0.015, origin.z);
+    holder.position.set(origin.x, origin.y + 0.02, origin.z);
     holder.rotation.y = (view.rot * Math.PI) / 12;
     holder.add(pad);
-    group.add(holder);
+    group.add(solidGroup(def, partStyle(view.kind), origin, view.rot, ghostMaterialFor(tint)), holder);
   }
 
   setCharacters(views: CharacterView[]): void {
-    this.characters.forEach((g, i) => {
-      const v = views[i];
-      g.visible = Boolean(v?.visible);
-      if (!v) return;
-      g.position.set(v.x, Math.max(0, v.bob), v.z);
-      g.rotation.y = v.yaw;
-    });
+    this.views = views;
   }
 
   startRun(sim: RunSim): void {
@@ -328,14 +291,16 @@ export class Stage {
     if (this.starterGroup) this.starterGroup.visible = false;
     this.runRoot.clear();
     this.runVisuals = [];
+    this.clearEffects();
     for (const e of sim.entities) {
       if (e.role !== 'starter' && e.role !== 'part' && e.role !== 'body') continue;
+      const style = e.role === 'body' ? poseStyle(e.kind as PoseKind, e.player ?? 0) : partStyle(e.kind as PartKind);
       e.bodies.forEach((sb, i) => {
         if (!sb.def) return;
-        const color = sb.def.role === 'ball' && e.bodies.length > 1 ? '#ff9f43' : e.color;
-        const g = bodyGroup(sb.def, color);
-        this.runRoot.add(g);
-        this.runVisuals.push({ entity: e.index, body: i, group: g, blades: g.getObjectByName('blades') ?? null });
+        const group = bodyGroup(sb.def, style);
+        this.runRoot.add(group);
+        this.runVisuals.push({ entity: e.index, body: i, group, blades: group.getObjectByName('blades') ?? null });
+        if (e.role === 'body' && e.player !== null) this.poses[e.player] = group;
       });
     }
     this.syncRun(sim, 0);
@@ -349,15 +314,15 @@ export class Stage {
       const r = body.rotation();
       v.group.position.set(t.x, t.y, t.z);
       v.group.quaternion.set(r.x, r.y, r.z, r.w);
-      if (v.blades && e.deviceOn) v.blades.rotation.x += dt * 25;
+      if (v.blades && e.deviceOn) v.blades.rotation.x += dt * FAN_SPIN;
     }
-    const candleEntity = sim.entities.find((e) => e.key === 'candle');
-    if (candleEntity) {
-      const body = candleEntity.bodies[0].body;
+    const candle = sim.entities.find((e) => e.key === 'candle');
+    if (candle) {
+      const body = candle.bodies[0].body;
       const t = body.translation();
       const r = body.rotation();
-      this.candle.position.set(t.x, t.y, t.z);
-      this.candle.quaternion.set(r.x, r.y, r.z, r.w);
+      this.nodes.candle.root.position.set(t.x, t.y, t.z);
+      this.nodes.candle.root.quaternion.set(r.x, r.y, r.z, r.w);
     }
   }
 
@@ -367,22 +332,45 @@ export class Stage {
     this.layoutRoot.visible = true;
     if (this.starterGroup) this.starterGroup.visible = true;
     const c = PROPS.candle;
-    this.candle.position.set(c.base.x, c.base.y + c.halfHeight, c.base.z);
-    this.candle.quaternion.identity();
+    this.nodes.candle.root.position.set(c.base.x, c.base.y + c.halfHeight, c.base.z);
+    this.nodes.candle.root.quaternion.identity();
     this.setProps({ candle: false, grandpa: false, tv_button: false });
+    this.clearEffects();
   }
 
   setProps(props: PropState): void {
-    if (props.candle && this.flame.visible) this.smokeAge = 0;
-    this.flame.visible = !props.candle;
-    const m = this.tvScreen.material as THREE.MeshStandardMaterial;
-    m.color.set(props.tv_button ? '#8fe3ff' : '#15171c');
-    m.emissive.set(props.tv_button ? '#3fb8e0' : '#000000');
+    const { candle, grandpa } = this.nodes;
+    if (props.candle && candle.flame.visible) this.effects.smoke(candle.flame.getWorldPosition(new THREE.Vector3()));
+    if (!props.grandpa) this.hopLeft = 0;
+    else if (grandpa.closed.visible) this.hopLeft = HOP_SECONDS;
+    showProps(this.nodes, props);
+  }
+
+  celebrate(position: Vec3): void {
+    this.effects.burst(position);
+  }
+
+  impact(entity: number, position: Vec3, strength: number): void {
+    const last = this.lastImpact.get(entity);
+    if (last !== undefined && this.clock - last < IMPACT_GAP) return;
+    this.lastImpact.set(entity, this.clock);
+    this.effects.puff(position, strength);
+  }
+
+  private clearEffects(): void {
+    this.effects.clear();
+    this.lastImpact.clear();
+  }
+
+  setReducedMotion(reduced: boolean): void {
+    this.reduced = reduced;
+    this.effects.enabled = !reduced;
+    if (reduced) this.clearEffects();
   }
 
   setBreakMarker(position: Vec3 | null): void {
     this.breakMarker.visible = Boolean(position);
-    if (position) this.breakMarker.position.set(position.x, Math.max(0.02, position.y - 0.15), position.z);
+    if (position) this.breakMarker.position.set(position.x, Math.max(0.03, position.y - 0.15), position.z);
   }
 
   setCameraMode(mode: CameraMode): void {
@@ -393,7 +381,54 @@ export class Stage {
     this.focus.set(point.x, point.y, point.z);
   }
 
-  update(dt: number, time: number): void {
+  update(dt: number): void {
+    this.clock += dt;
+    this.updateCharacters(dt);
+    this.updateProps(dt);
+    this.effects.update(dt);
+    this.updateCamera(this.reduced ? 1 : dt);
+  }
+
+  private updateCharacters(dt: number): void {
+    this.rigs.forEach((rig, i) => {
+      const view = this.views[i];
+      rig.root.visible = Boolean(view?.visible && !view.frozen);
+      if (!view) return;
+      const pose = this.poses[i];
+      if (pose && view.frozen) this.updatePose(pose, view.mood);
+      if (!rig.root.visible) return;
+      rig.root.position.set(view.x, 0, view.z);
+      rig.update({ mood: view.mood, dt, moveYaw: view.gameYaw, cameraYaw: CAMERA_YAW, interacted: view.interacted, focus: this.focus, reduced: this.reduced });
+    });
+  }
+
+  private updatePose(pose: THREE.Object3D, mood: Mood): void {
+    const look = { y: 0, z: 0 };
+    const eye = pose.getObjectByName('eyeL')?.parent;
+    if (mood === 'watch' && eye && !this.reduced) {
+      const d = eye.worldToLocal(this.focus.clone()).normalize();
+      look.y = clamp(d.y * 0.04, 0.026);
+      look.z = clamp(d.z * 0.04, 0.026);
+    }
+    setFace(pose, { mouth: mood === 'cheer' ? 'open' : mood === 'slump' ? 'sad' : 'line', eyes: mood === 'cheer' ? 'happy' : mood === 'slump' ? 'sad' : 'open', look });
+  }
+
+  private updateProps(dt: number): void {
+    const { grandpa, candle } = this.nodes;
+    const still = this.reduced;
+    const t = this.clock;
+    this.hopLeft = Math.max(0, this.hopLeft - dt);
+    const hop = 1 - this.hopLeft / HOP_SECONDS;
+    grandpa.body.position.y = still || this.hopLeft === 0 ? 0 : Math.abs(Math.sin(hop * Math.PI * 2)) * 0.14 * (1 - hop);
+    const breath = still || grandpa.open.visible ? 0 : Math.sin(t * 1.6);
+    grandpa.body.scale.set(1 + breath * 0.012, 1 + breath * 0.018, 1 + breath * 0.012);
+    grandpa.bubble.scale.setScalar(still ? 0.75 : 0.75 + 0.25 * Math.sin(t * 1.6));
+    candle.flame.scale.set(1, still ? 1 : 1 + 0.14 * Math.sin(t * 15) + 0.06 * Math.sin(t * 23), 1);
+    const cone = this.breakMarker.getObjectByName('cone');
+    if (cone) cone.position.y = 0.75 + (still ? 0 : 0.1 * Math.sin(t * 5));
+  }
+
+  private updateCamera(dt: number): void {
     const desired =
       this.cameraMode === 'overview'
         ? this.overviewTarget
@@ -412,20 +447,7 @@ export class Stage {
       this.camera.zoom = this.zoom;
       this.camera.updateProjectionMatrix();
     }
-    this.flame.scale.setScalar(1 + 0.12 * Math.sin(time * 17));
-    const cone = this.breakMarker.getObjectByName('cone');
-    if (cone) cone.position.y = 0.75 + 0.1 * Math.sin(time * 5);
-    if (this.smokeAge >= 0) {
-      this.smokeAge += dt;
-      const base = this.candle.position;
-      this.smoke.forEach((p, i) => {
-        const life = this.smokeAge - i * 0.15;
-        p.visible = life > 0 && life < 1.6;
-        p.position.set(base.x + 0.05 * Math.sin(life * 3 + i), base.y + 0.25 + life * 0.5, base.z);
-        (p.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.55 - life * 0.35);
-      });
-      if (this.smokeAge > 2.5) this.smokeAge = -1;
-    }
+    this.camera.updateMatrixWorld(true);
   }
 
   resize(): void {
@@ -485,6 +507,42 @@ export class Stage {
     const v = new THREE.Vector3(point.x, point.y, point.z).project(this.camera);
     const canvas = this.renderer.domElement;
     return { x: ((v.x + 1) / 2) * canvas.clientWidth, y: ((1 - v.y) / 2) * canvas.clientHeight };
+  }
+
+  artState(): ArtState {
+    const { grandpa, candle, tv } = this.nodes;
+    return {
+      background: `#${(this.scene.background as THREE.Color).getHexString()}`,
+      characters: this.rigs.map((rig, i) => this.artCharacter(rig, i)),
+      props: {
+        grandpa: grandpa.open.visible ? 'awake' : 'sleep',
+        candle: candle.flame.visible ? 'lit' : 'out',
+        tv: tv.on.visible ? 'on' : 'off',
+      },
+      fx: { confettiBursts: this.effects.confettiBursts, dustPuffs: this.effects.dustPuffs, active: this.effects.active, capacity: this.effects.capacity },
+    };
+  }
+
+  private artCharacter(rig: CharacterRig, i: number): ArtCharacter {
+    const view = this.views[i];
+    const visible = rig.root.visible;
+    const frozen = Boolean(view?.visible && view.frozen);
+    const dir = rig.direction();
+    let head: Vec3 | null = null;
+    if (visible) head = vec(rig.root.position.x, rig.headHeight(), rig.root.position.z);
+    else if (frozen) head = this.poses[i]?.getObjectByName('eyeL')?.getWorldPosition(new THREE.Vector3()) ?? null;
+    return {
+      visible,
+      frozen,
+      mood: view?.mood ?? 'idle',
+      squash: visible ? rig.squash : 1,
+      lift: visible ? rig.lift : 0,
+      blinks: rig.blinks,
+      eyesOpen: visible ? rig.eyesOpen : true,
+      faceCamera: dir.x * Math.cos(CAMERA_YAW) - dir.z * Math.sin(CAMERA_YAW),
+      faceMove: view ? dir.x * Math.cos(view.gameYaw) - dir.z * Math.sin(view.gameYaw) : 1,
+      head: head ? this.project(head) : null,
+    };
   }
 
   render(): void {

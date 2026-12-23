@@ -2,6 +2,8 @@
 import { Sfx } from '../audio/Sfx';
 import { Loop } from '../core/Loop';
 import { Input } from '../input/Input';
+import type { Mood } from '../render/character';
+import { PLAYER_COLORS } from '../render/palette';
 import { Stage, type CameraMode, type CharacterView } from '../render/Stage';
 import { GOALS, type GoalDef } from '../sim/data/goals';
 import type { PartKind } from '../sim/data/parts';
@@ -21,8 +23,8 @@ const GOAL_CARD_SECONDS = 5;
 const HOLD_TO_RUN = 0.6;
 const MAX_TICKS_PER_FRAME = 16;
 const DT = 1 / TICK_RATE;
-const PLAYER_COLORS = ['#ff7a5c', '#3cc6b4'];
-const SPECTATORS = [vec(-4.4, 0, 4.55), vec(-3.5, 0, 4.55)];
+const DUST_STRENGTH = 0.3;
+const SPECTATORS = [vec(-2.9, 0, 3.6), vec(-1.9, 0, 3.6)];
 
 const SCREEN_FOR: Record<Phase, ScreenName> = {
   title: 'title',
@@ -74,6 +76,7 @@ export class Game {
   private reducedMotion = false;
   private layoutKey = '';
   private moving = [false, false];
+  private touched = [false, false];
   private fanOn = false;
   private props: PropState = { candle: false, grandpa: false, tv_button: false };
 
@@ -131,6 +134,8 @@ export class Game {
     this.phase = phase;
     this.input.resetHeld();
     this.holdTime = [0, 0];
+    this.moving = [false, false];
+    this.touched = [false, false];
     this.screens.show(SCREEN_FOR[phase]);
     const camera: CameraMode = phase === 'action' ? 'action' : phase === 'replay' ? 'follow' : phase === 'result' ? 'result' : 'overview';
     this.stage.setCameraMode(camera);
@@ -320,7 +325,7 @@ export class Game {
       else if (this.phase === 'result') this.updateResult();
       else if (this.phase === 'summary') this.updateSummary();
     }
-    this.syncVisuals(dt);
+    this.syncVisuals(this.paused ? 0 : dt);
     this.publishDiagnostics();
   }
 
@@ -354,6 +359,7 @@ export class Game {
       const c = this.characters[i];
       const p = this.build.players[i];
       this.moving[i] = !p.pose && moveCharacter(c, intent, dt, this.obstacles);
+      this.touched[i] = this.moving[i] || intent.action || intent.rotLeft || intent.rotRight || intent.cycle;
       if (intent.rotLeft) this.build.rotate(i, -1);
       if (intent.rotRight) this.build.rotate(i, 1);
       if (intent.cycle) this.build.cycle(i);
@@ -428,6 +434,7 @@ export class Game {
     for (const e of events) {
       if (e.type === 'impact') {
         if (e.strength >= 0.25) this.sfx.impact(e.strength);
+        if (e.strength >= DUST_STRENGTH) this.stage.impact(e.entity, e.position, e.strength);
       } else if (e.type === 'squeak') {
         this.sfx.squeak();
       } else if (e.type === 'device') {
@@ -442,6 +449,7 @@ export class Game {
         this.slowUntil = sim.tick + SLOW_MO_TICKS;
         this.slowMoShown = true;
         this.sfx.goalCue();
+        this.stage.celebrate(e.position);
       }
     }
   }
@@ -473,22 +481,30 @@ export class Game {
     }
     const running = this.phase === 'action' || this.phase === 'replay' || this.phase === 'result';
     const views: CharacterView[] = this.characters.map((c, i) => {
-      const frozen = Boolean(this.build.players[i]?.pose);
-      const inPlay = this.session !== null && i < this.mode && this.phase !== 'title' && this.phase !== 'summary';
-      if (running && !frozen && inPlay) {
-        const s = SPECTATORS[i];
-        return { x: s.x, z: s.z, yaw: -Math.PI / 4, visible: true, bob: this.reducedMotion ? 0 : Math.abs(Math.sin(this.elapsed * 6 + i)) * 0.12 };
-      }
-      const bob = this.moving[i] && !this.reducedMotion ? Math.abs(Math.sin(c.walk)) * 0.08 : 0;
-      return { x: c.x, z: c.z, yaw: facingYaw(c), visible: inPlay && !frozen, bob };
+      const spot = running ? SPECTATORS[i] : c;
+      return {
+        x: spot.x,
+        z: spot.z,
+        gameYaw: facingYaw(c),
+        visible: this.session !== null && i < this.mode && this.phase !== 'title' && this.phase !== 'summary',
+        frozen: Boolean(this.build.players[i]?.pose),
+        interacted: building && this.touched[i],
+        mood: this.moodOf(i),
+      };
     });
     this.stage.setCharacters(views);
-    this.stage.setGlow((this.phase === 'goal' || building) && !this.reducedMotion, this.elapsed);
-    this.stage.update(this.reducedMotion ? 1 : dt, this.elapsed);
-    const awake = (this.phase === 'action' || this.phase === 'replay' || this.phase === 'result') && this.props.grandpa;
+    this.stage.setGlow((this.phase === 'goal' || building) && !this.reducedMotion);
+    this.stage.update(dt);
+   const awake = (this.phase === 'action' || this.phase === 'replay' || this.phase === 'result') && this.props.grandpa;
     this.screens.setGrandpa(this.phase === 'title' ? null : this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake);
     const bp = this.phase === 'result' && this.outcome && !this.outcome.success ? this.outcome.breakPoint : null;
     this.screens.setBreak(bp ? this.stage.project(add(bp.position, vec(0, 1.25, 0))) : null);
+  }
+
+  private moodOf(player: number): Mood {
+    if (this.phase === 'action' || this.phase === 'replay') return 'watch';
+    if (this.phase === 'result') return this.outcome?.success ? 'cheer' : 'slump';
+    return this.moving[player] ? 'walk' : 'idle';
   }
 
   private render(): void {
@@ -571,6 +587,7 @@ export class Game {
         goals: this.session?.records.map((r) => ({ ...r })) ?? [],
       },
       audio: { ...this.sfx.counts },
+      art: this.stage.artState(),
       gamepads: this.input.padCount,
     };
   }
@@ -609,6 +626,7 @@ export class Game {
       },
       setReducedMotion: (enabled: boolean) => {
         this.reducedMotion = enabled;
+        this.stage.setReducedMotion(enabled);
       },
       hideDebugUi: () => undefined,
       loadLayout: (layout: Layout) => {
