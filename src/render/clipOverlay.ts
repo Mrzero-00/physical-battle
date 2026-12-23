@@ -18,6 +18,7 @@ const CARD_PAD = 34;
 const LINE = 1.2;
 const BASELINE = 0.36;
 const BORDER = 5;
+const HEAD_WIDE = 84;
 const RADIUS = 28;
 
 export type Measure = (text: string, size: number) => number;
@@ -48,6 +49,7 @@ export interface ClipView {
   stages: number;
   fast: boolean;
   heads: (Point | null)[];
+  solo?: boolean;
   calls: { player: number; label: string }[];
   grandpa: (Point & { awake: boolean }) | null;
   stuck: Point | null;
@@ -167,12 +169,13 @@ export function layoutClip(view: ClipView, measure: Measure): Plate[] {
     put(name, EDGE, CLIP_SIZE.height - EDGE - name.height),
     ...callPlates(view, measure),
   ];
-  const tags = nameTags(view.heads, measure);
+  const tags = view.solo ? [] : nameTags(view.heads, measure).filter((tag) => !plates.some((p) => overlaps(p, tag)));
   if (view.grandpa && inView(view.grandpa, CLIP_SIZE)) {
     const { x, y, awake } = view.grandpa;
     const plate = awake ? plateOf([{ text: '!', size: 44, color: white }], measure, danger) : plateOf([{ text: 'Zzz', size: 44, color: sleep }], measure);
     const sound = put(plate, x - plate.width / 2, y - plate.height / 2);
-    if (![...tags, ...plates].some((p) => overlaps(p, sound))) plates.unshift(sound);
+    const heads = view.heads.flatMap((h) => (h ? [{ x: h.x - HEAD_WIDE / 2, y: h.y, width: HEAD_WIDE, height: HEAD_WIDE }] : []));
+    if (![...tags, ...plates, ...heads].some((p) => overlaps(p, sound))) plates.unshift(sound);
   }
   return [...tags, ...plates];
 }

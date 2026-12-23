@@ -1,5 +1,6 @@
 // 클립 테스트 도우미 (모두 한 프레임에 개입하기, 녹화 중 진단 모으기, 바닥의 한 점이 클립 화면에서 어디인지, 저장한 파일을 새 페이지에서 열어 길이·그림·소리 확인)
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { Download, Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import type { ClipDiagnostics } from '../../src/game/clipStudio';
@@ -129,6 +130,7 @@ export async function openClip(page: Page, download: Download): Promise<ClipFile
         },
         { at, smallWidth: SMALL_WIDTH },
       );
+      mkdirSync(dirname(path), { recursive: true });
       writeFileSync(`${path}.png`, Buffer.from(full, 'base64'));
       writeFileSync(`${path}-${SMALL_WIDTH}.png`, Buffer.from(small, 'base64'));
       return PNG.sync.read(Buffer.from(full, 'base64'));

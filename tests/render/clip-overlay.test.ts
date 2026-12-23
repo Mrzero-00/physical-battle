@@ -75,14 +75,14 @@ describe('CL-8 작동 부분의 글자', () => {
     expect(tags[1].y).toBeLessThan(tags[0].y);
     const apart = layout({ heads: [100, 300, 500, 700].map((x) => ({ x, y: 300 })) }).filter((p) => /^P\d$/.test(p.runs[0].text));
     expect(new Set(apart.map((t) => t.y)).size, '떨어져 있으면 같은 높이').toBe(1);
-    const high = layout({ heads: heads.map(({ x }, i) => ({ x, y: i === 0 ? 60 : 20 })) }).filter((p) => /^P\d$/.test(p.runs[0].text));
+    const high = layout({ heads: heads.map(({ x }, i) => ({ x: x + 300, y: i === 0 ? 60 : 20 })) }).filter((p) => /^P\d$/.test(p.runs[0].text));
     expect(high).toHaveLength(4);
     expectInside(high);
     high.forEach((a, i) => high.slice(i + 1).forEach((b) => expect(overlap(a, b), `맨 위에서 ${a.runs[0].text} ${b.runs[0].text}`).toBe(false)));
   });
 
   test('화면 밖 사람의 이름표는 빼고, 가장자리에서는 안으로 밀어 넣는다', () => {
-    const shown = layout({ heads: [{ x: -5, y: 300 }, { x: 640, y: 725 }, { x: 2, y: 3 }, { x: 1279, y: 700 }] });
+    const shown = layout({ heads: [{ x: -5, y: 300 }, { x: 640, y: 725 }, { x: 2, y: 300 }, { x: 1279, y: 700 }] });
     expect(texts(shown).filter((t) => /^P\d$/.test(t.text)).map((t) => t.text)).toEqual(['P3', 'P4']);
     expectInside(shown);
   });
@@ -112,9 +112,23 @@ describe('CL-8 작동 부분의 글자', () => {
   test('할아버지의 소리는 다른 판에 가려지면 뺀다', () => {
     const at = (x: number, y: number) => texts(layout({ calls: [{ player: 1, label: '입김' }], grandpa: { x, y, awake: false } })).some((t) => t.text === 'Zzz');
     expect([at(900, 300), at(600, 590), at(100, 60)]).toEqual([true, false, false]);
-    const beside = (x: number) => texts(layout({ heads: [{ x, y: 330 }], grandpa: { x: 900, y: 300, awake: false } })).map((t) => t.text);
-    expect(beside(900), '이름표를 덮지 않음').toEqual(expect.arrayContaining(['P1']));
-    expect([beside(900).includes('Zzz'), beside(700).includes('Zzz')]).toEqual([false, true]);
+  });
+
+  test('할아버지의 소리는 바로 옆 사람의 이름표나 머리를 덮으면 뺀다', () => {
+    const shown = (head: { x: number; y: number }, solo = false) => texts(layout({ heads: [head], solo, grandpa: { x: 900, y: 300, awake: true } })).map((t) => t.text);
+    for (const [y, what] of [[330, '이름표'], [250, '머리']] as const) {
+      expect(shown({ x: 900, y }), what).toContain('P1');
+      expect([shown({ x: 900, y }).includes('!'), shown({ x: 700, y }).includes('!')], what).toEqual([false, true]);
+    }
+    expect([70, 80].map((dx) => shown({ x: 900 + dx, y: 250 }).includes('!')), '1.9배로 당긴 머리의 폭').toEqual([false, true]);
+    expect([shown({ x: 900, y: 250 }, true), shown({ x: 900, y: 370 }, true)].map((t) => [t.includes('!'), t.includes('P1')]), '혼자면 이름표가 없고 머리만 피함').toEqual([[false, false], [true, false]]);
+  });
+
+  test('다른 판에 가려질 이름표는 뺀다', () => {
+    const calls = [{ player: 0, label: '점프' }];
+    const names = (x: number, y: number) => texts(layout({ heads: [{ x, y }, { x: 640, y: 360 }], calls })).filter((t) => t.size === 36).map((t) => t.text);
+    expect(names(200, 300), '비어 있는 곳').toEqual(['P1', 'P2']);
+    for (const [x, y, plate] of [[200, 120, '목표'], [1160, 130, '단계'], [90, 700, '게임 이름'], [640, 660, '개입 문구']] as const) expect(names(x, y), plate).toEqual(['P2']);
   });
 });
 
