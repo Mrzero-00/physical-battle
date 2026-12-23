@@ -19,3 +19,8 @@ dist-toss/
 .vercel
 dist-mock/
 .env*
+
+# 테스트·검사 산출물
+test-results/
+playwright-report/
+artifacts/

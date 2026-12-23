@@ -1,0 +1,19 @@
+{
+  "include": [
+    "README.md",
+    ".ax/project/*.json",
+    "docs/concept/*.md",
+    "docs/specs/*.md"
+  ],
+  "exclude": [
+    "node_modules/",
+    "dist/",
+    "build/",
+    "release/",
+    ".env*",
+    "*.lock",
+    "artifacts/**/*.png"
+  ],
+  "maxFileChars": 12000,
+  "strategy": "작업 관련 파일만 ax-context-scout가 골라 요약해 전달"
+}
