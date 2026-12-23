@@ -14,9 +14,9 @@
 | `npm install` | 의존성 설치 |
 | `npm run dev` | 개발 서버 (http://127.0.0.1:5188) |
 | `npm run build` | 타입 검사 + 프로덕션 빌드 |
-| `npm run verify:visual` | 화면 스모크 테스트 (시작 → 빌드, 이동, 캔버스, 콘솔 에러) |
-| `npm run test:sim` | 시뮬레이션 단위 테스트 (결정론·해법·연쇄·판정·성능) |
-| `npm run test:play` | 플레이 테스트 (2인 입력, 세 목표 완주, 실패와 수리, 리플레이). 스크린샷은 `artifacts/m1/`에 저장 |
+| `npm run verify:visual` | 화면 검사 (시작 → 빌드, 이동, 밝기와 색, 줄인 움직임, 그리기 예산) |
+| `npm run test:sim` | 단위 테스트 (시뮬레이션의 결정론·해법·연쇄·판정·성능, 화면의 팔레트·모양·캐릭터·구경 자리) |
+| `npm run test:play` | 플레이 테스트 (2인 입력, 세 목표 완주, 실패와 수리, 리플레이, 캐릭터 반응). 스크린샷은 `artifacts/m1/`과 `artifacts/art/`에 저장 |
 
 Playwright 테스트는 처음 한 번 `npx playwright install chromium`이 필요합니다.
 
@@ -67,6 +67,8 @@ Playwright 테스트는 처음 한 번 `npx playwright install chromium`이 필�
 - 콘셉트 기획서: [docs/concept/human-contraption.md](docs/concept/human-contraption.md)
 - M1 명세: [docs/specs/m1-prototype.md](docs/specs/m1-prototype.md)
 - M1 진행 상황: [docs/specs/m1-progress.md](docs/specs/m1-progress.md)
+- 그래픽 패스 명세: [docs/specs/art-pass.md](docs/specs/art-pass.md)
+- 그래픽 패스 진행 상황: [docs/specs/art-progress.md](docs/specs/art-progress.md)
 
 ## AI 작업 방식
 

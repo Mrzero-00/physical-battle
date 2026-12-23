@@ -332,10 +332,11 @@ test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이�
   const started = Date.now();
   await page.keyboard.down('KeyD');
   await page.keyboard.down('ArrowDown');
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters.every((c) => c.mood === 'walk'));
   const samples = await sampleDiag(page, 1000, 50);
   await page.keyboard.up('ArrowDown');
   await page.keyboard.up('KeyD');
-  const walking = samples.filter((s) => s.t > 100).map((s) => ({ t: s.t, c: s.d.art.characters[0] }));
+  const walking = samples.map((s) => ({ t: s.t, c: s.d.art.characters[0] }));
   expect(new Set(walking.map((s) => s.c.mood)), 'AP-10 걷기').toEqual(new Set(['walk']));
   const squash = walking.map((s) => s.c.squash);
   expect(Math.max(...squash) - Math.min(...squash), 'AP-10 스쿼시').toBeGreaterThanOrEqual(0.06);

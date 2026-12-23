@@ -82,11 +82,12 @@ export async function settleCamera(page: Page): Promise<Diag> {
   await page.evaluate(
     () =>
       new Promise<void>((resolve) => {
-        let last = Infinity;
+        let last: number[] = [];
         const id = window.setInterval(() => {
-          const right = window.__THREE_GAME_DIAGNOSTICS__?.camera.roomBounds.maxX ?? Infinity;
-          const still = Math.abs(right - last) < 0.2;
-          last = right;
+          const b = window.__THREE_GAME_DIAGNOSTICS__?.camera.roomBounds;
+          const edges = b ? [b.minX, b.maxX, b.minY, b.maxY] : [];
+          const still = edges.length === 4 && last.length === 4 && edges.every((v, i) => Math.abs(v - last[i]) < 0.2);
+          last = edges;
           if (!still) return;
           window.clearInterval(id);
           resolve();
