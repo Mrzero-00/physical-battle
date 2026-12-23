@@ -347,6 +347,11 @@ const SOLID_BUILDERS: Record<string, SolidBuilder> = {
       painted(placed(roundedCylinder(0.035, 0.6, 0.01, 18), { y: 0.38 }), tone.accent),
       painted(placed(roundedCylinder(0.2, 0.16, 0.05, 36), { y: 0.78, rz: Math.PI / 2 }), tone.main),
     ]),
+  'cat/cat': (_def, tone) =>
+    mergePainted([
+      painted(placed(new THREE.SphereGeometry(1, 28, 20), { x: -0.045, y: -0.045, sx: 0.125, sy: 0.095, sz: 0.118 }), tone.main),
+      painted(placed(new THREE.SphereGeometry(1, 28, 20), { x: 0.045, y: 0.035, sx: 0.12, sy: 0.105, sz: 0.165 }), tone.main),
+    ]),
   'pillar/body': (_def, tone) => painted(fittedCapsule(0.22, 0.6, 0.18), tone.main),
   'slope/body': (_def, tone) => painted(roundedWedge(0.6, 0.55, 0.23, { top: 0.034, back: 0.05, plan: 0.16 }), tone.main),
 };
@@ -431,6 +436,7 @@ export function addFace(parent: THREE.Object3D, s: FaceSpec): void {
   const mouthArc = cachedGeometry(`mouth-arc:${s.mouthSize}`, () => new THREE.TorusGeometry(s.mouthSize, s.mouthSize * 0.2, 8, 20, Math.PI));
   const mouthOpen = cachedGeometry(`mouth-open:${s.mouthSize}`, () => new THREE.SphereGeometry(s.mouthSize * 1.35, 20, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2));
   const mouthLine = cachedGeometry(`mouth-line:${s.mouthSize}`, () => roundedBox(s.mouthSize * 0.3, s.mouthSize * 0.36, s.mouthSize * 2.1, 0.01));
+  const mouthRound = cachedGeometry(`mouth-round:${s.mouthSize}`, () => new THREE.SphereGeometry(s.mouthSize * 1.25, 20, 14));
   const white = solidMaterial(FACE_COLORS.white, 0.25, 0.12);
   const dark = solidMaterial(FACE_COLORS.pupil, 0.3);
   const eyeAt = s.surface(s.y, s.spread);
@@ -455,6 +461,7 @@ export function addFace(parent: THREE.Object3D, s: FaceSpec): void {
     ['mouthOpen', mouthOpen, solidMaterial(FACE_COLORS.mouthInside, 0.5), { x: mouthX - s.mouthSize * 0.15, y: s.mouthY + s.mouthSize * 0.65, sx: 0.5 }],
     ['mouthSad', mouthArc, dark, { x: mouthX, y: s.mouthY - s.mouthSize * 0.4, ry: Math.PI / 2 }],
     ['mouthLine', mouthLine, dark, { x: mouthX, y: s.mouthY }],
+    ['mouthRound', mouthRound, solidMaterial(FACE_COLORS.mouthInside, 0.5), { x: mouthX, y: s.mouthY, sx: 0.5 }],
   ];
   for (const [name, geometry, material, place] of mouths) parent.add(faceMesh(name, geometry, material, place));
   setFace(parent, { mouth: 'smile', eyes: 'open', look: { y: 0, z: 0 } });
@@ -463,12 +470,12 @@ export function addFace(parent: THREE.Object3D, s: FaceSpec): void {
 export type EyeMode = 'open' | 'sad' | 'happy' | 'shut';
 
 export interface FaceState {
-  mouth: 'smile' | 'open' | 'sad' | 'line';
+  mouth: 'smile' | 'open' | 'sad' | 'line' | 'round';
   eyes: EyeMode;
   look: { y: number; z: number };
 }
 
-const MOUTHS = { mouthSmile: 'smile', mouthOpen: 'open', mouthSad: 'sad', mouthLine: 'line' };
+const MOUTHS = { mouthSmile: 'smile', mouthOpen: 'open', mouthSad: 'sad', mouthLine: 'line', mouthRound: 'round' };
 const EYE_NODES: Record<string, EyeMode[]> = {
   eye: ['open', 'sad'],
   pupil: ['open', 'sad'],
@@ -571,6 +578,24 @@ const DECOR: Record<string, DecorFn> = {
       flatSphere(b, FACE_COLORS.pupil, 0.014, { x: 0.11, y: 0.13, z: side * 0.045 });
       flatSphere(b, b.tone.main, 0.06, { x: -0.02, y: 0.0, z: side * 0.1, sx: 1.2, sz: 0.55 });
     }
+  },
+  'cat/cat': (b) => {
+    const { main, accent } = b.tone;
+    flatSphere(b, accent, 0.07, { x: 0.128, y: -0.002, sx: 0.72, sy: 0.6, sz: 1.15 });
+    flatSphere(b, accent, 0.085, { x: 0.05, y: -0.075, sx: 0.85, sy: 0.66 });
+    flatSphere(b, PROP_COLORS.nose, 0.017, { x: 0.176, y: 0.018, sx: 0.7, sy: 0.75, sz: 1.25 });
+    for (const side of [-1, 1]) {
+      b.add(new THREE.ConeGeometry(0.066, 0.13, 20), main, { x: 0.03, y: 0.13, z: side * 0.096, rx: side * 0.3 });
+      b.add(new THREE.ConeGeometry(0.04, 0.082, 16), FACE_COLORS.cheek, { x: 0.064, y: 0.119, z: side * 0.096, rx: side * 0.3 });
+      flatSphere(b, FACE_COLORS.pupil, 0.031, { x: 0.142, y: 0.054, z: side * 0.071, sx: 0.55, sy: 1.12 });
+      flatSphere(b, FACE_COLORS.shine, 0.011, { x: 0.158, y: 0.067, z: side * 0.071 + 0.009 });
+      flatSphere(b, FACE_COLORS.cheek, 0.024, { x: 0.122, y: 0.004, z: side * 0.112, sx: 0.5, sy: 0.7 });
+      flatSphere(b, accent, 0.046, { x: 0.085, y: -0.115, z: side * 0.06, sx: 1.25, sy: 0.54 });
+      flatSphere(b, accent, 0.044, { x: -0.09, y: -0.115, z: side * 0.082, sx: 1.25, sy: 0.54 });
+    }
+    for (const x of [-0.055, -0.105]) b.add(new THREE.TorusGeometry(0.1, 0.016, 8, 18, Math.PI * 0.7), accent, { x, y: -0.052 - (x + 0.055) * 0.2, ry: Math.PI / 2, rx: 0, rz: 0 });
+    b.add(new THREE.TorusGeometry(0.07, 0.024, 10, 18, Math.PI * 0.8), main, { x: -0.128, y: 0.045, rz: Math.PI * 0.62 });
+    flatSphere(b, accent, 0.036, { x: -0.152, y: 0.117 });
   },
   'pillar/body': (b) => {
     const surface = capsuleSurface(0.22, 0.6, 0.18);

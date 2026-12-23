@@ -46,6 +46,21 @@ export const RESCUES: Rescue[] = [
     nudge: { tick: 919, player: 0, kind: 'stomp', xMm: -3470, zMm: 1791, rot: 12 },
   },
   {
+    name: '고양이를 박수로 TV 버튼까지 몰기',
+    goal: 'tv_on',
+    effect: 'saved',
+    inWindow: true,
+    sure: true,
+    layout: {
+      placements: [
+        { id: 1, kind: 'domino_set', gx: -8, gz: 11, yMm: 0, rot: 0 },
+        { id: 2, kind: 'cat', gx: -12, gz: 8, yMm: 0, rot: 0 },
+      ],
+      bodies: [],
+    },
+    nudge: { tick: 1993, player: 0, kind: 'clap', xMm: -1800, zMm: 2600, rot: 12 },
+  },
+  {
     name: '판자로 가던 공을 입김으로 날리기',
     goal: 'tv_on',
     effect: 'spoiled',

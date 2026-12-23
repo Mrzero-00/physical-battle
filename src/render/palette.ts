@@ -45,6 +45,7 @@ export const PART_COLORS: Record<PartKind, Tone> = {
   fan: { main: '#4fe3ff', accent: '#ffffff' },
   toy_car: { main: '#1ec83c', accent: '#ffffff' },
   squeaky_duck: { main: '#ffb200', accent: '#ff7a1f' },
+  cat: { main: '#e05a00', accent: '#fff1dc' },
 };
 
 export const FIXTURE_COLORS: Record<string, Tone> = {
@@ -101,6 +102,7 @@ export const STATUS_COLORS = {
 export const FX_COLORS = {
   confetti: ['#ff743d', '#14deca', '#ffd65a', '#6b3ff0', '#ff4fb0', '#86e03d', '#36a8ff', '#ffffff'],
   dust: '#fff3e2',
+  breath: '#ffffff',
 } as const;
 
 export const LIGHT_COLORS = {

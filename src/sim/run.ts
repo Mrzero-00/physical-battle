@@ -1,7 +1,7 @@
 // 작동 단계 물리 시뮬레이션 (결정론 스텝·장치·원인 기반 연쇄 추적·개입·판정·별·해시)
 import type { Collider, ColliderDesc, RigidBody, World } from '@dimforge/rapier3d-deterministic-compat';
 import type { GoalDef, GoalId, TargetProp } from './data/goals';
-import { LAUNCH, MOTOR, PARTS, POSES, RUN_SECONDS, SQUEAK_COOLDOWN, WIND, type Behavior, type BodyDef, type ShapeDef, type SolidDef } from './data/parts';
+import { DEVICE_BEHAVIORS, LAUNCH, MOTOR, PARTS, POSES, RUNNER, RUN_SECONDS, SQUEAK_COOLDOWN, WIND, type Behavior, type BodyDef, type ShapeDef, type SolidDef } from './data/parts';
 import { FURNITURE, NOISE_RADIUS, PROPS, ROOM, type Box3 } from './data/room';
 import { fnv1a, quantize } from './hash';
 import { canonicalPlacements, gridPosition, type Layout } from './layout';
@@ -16,6 +16,7 @@ import {
   flatDistance,
   inReach,
   kick,
+  rotToward,
   type Nudge,
   type NudgeKind,
   type NudgeRecord,
@@ -88,6 +89,7 @@ export type SimEvent =
   | { type: 'impact'; entity: number; position: Vec3; strength: number }
   | { type: 'squeak'; entity: number; position: Vec3 }
   | { type: 'launch'; entity: number; position: Vec3 }
+  | { type: 'meow'; entity: number; position: Vec3 }
   | { type: 'nudge'; nudge: NudgeRecord }
   | { type: 'foul'; position: Vec3 }
   | { type: 'prop'; prop: TargetProp; reason: JudgeReason; position: Vec3 }
@@ -127,6 +129,13 @@ interface SensorRef {
   entity: number;
   role: SensorRole;
   collider: Collider;
+}
+
+interface Noise {
+  position: Vec3;
+  range: number;
+  by: number;
+  person: boolean;
 }
 
 interface DynamicRef {
@@ -182,6 +191,7 @@ export class RunSim {
   private quietTicks = 0;
   private maxTick = MAX_TICKS;
   private pending: NudgeRecord[];
+  private noises: Noise[] = [];
   private fouled = false;
 
   constructor(
@@ -227,6 +237,7 @@ export class RunSim {
     this.propagateContacts(events);
     this.activateTouched(events);
     this.detectImpacts(events);
+    this.startleRunners(events);
     this.checkCandleTilt(events);
     this.checkEnd();
     return events;
@@ -317,7 +328,7 @@ export class RunSim {
   }
 
   private nudgeHits(n: Nudge): DynamicRef[] {
-    return n.kind === 'clap' ? [] : this.movable().filter((d) => inReach(n, d.body.translation()));
+    return this.movable().filter((d) => (n.kind !== 'clap' || this.entities[d.entity].behavior === 'runner') && inReach(n, d.body.translation()));
   }
 
   private fansHit(n: Nudge): SimEntity[] {
@@ -369,7 +380,8 @@ export class RunSim {
     for (const d of this.nudgeHits(n)) {
       const e = this.entities[d.entity];
       if (n.kind === 'puff' && e.behavior === 'motor' && this.isRunning(e)) this.turn(d, n.rot);
-      else this.push(d, kick(n, d.body.translation(), d.mass));
+      else if (n.kind !== 'clap') this.push(d, kick(n, d.body.translation(), d.mass));
+      if (e.behavior === 'runner') this.noises.push({ position: vec(n.xMm / 1000, 0, n.zMm / 1000), range: Infinity, by: cause, person: true });
       if (e.active && e.behavior === 'squeaker' && this.tick - e.lastSqueak > SQUEAK_COOLDOWN) this.squeak(e, events);
       this.touch(d.entity, cause);
     }
@@ -454,6 +466,7 @@ export class RunSim {
     desc.setTranslation(pos.x, pos.y, pos.z).setRotation(q);
     if (def.motion === 'dynamic') desc.setLinearDamping(0.03).setAngularDamping(0.12);
     if (def.ccd) desc.setCcdEnabled(true);
+    if (def.upright) desc.lockRotations();
     const body = this.world.createRigidBody(desc);
     for (const shape of def.shapes) {
       const cd = this.colliderDesc(shape).setDensity(def.density).setFriction(def.friction).setRestitution(def.restitution);
@@ -618,7 +631,8 @@ export class RunSim {
     for (const e of this.entities) {
       if (!this.isRunning(e)) continue;
       if (e.behavior === 'blower') this.blow(e, events);
-      else this.drive(e);
+      else if (e.behavior === 'motor') this.drive(e);
+      else this.flee(e);
     }
   }
 
@@ -658,6 +672,39 @@ export class RunSim {
     const v = body.linvel();
     if (Math.abs(v.y) > 1.0) return;
     body.setLinvel({ x: (f.x / h) * MOTOR.speed, y: v.y, z: (f.z / h) * MOTOR.speed }, true);
+  }
+
+  private flee(cat: SimEntity): void {
+    const { body } = cat.bodies[0];
+    const { y } = body.linvel();
+    if (Math.abs(y) > 1.0) return;
+    const run = rotateYaw(vec(RUNNER.speed, 0, 0), cat.rot);
+    body.setLinvel({ x: run.x, y, z: run.z }, true);
+  }
+
+  private startleRunners(events: SimEvent[]): void {
+    if (this.noises.length === 0) return;
+    const noises = this.noises;
+    this.noises = [];
+    for (const cat of this.entities) {
+      if (cat.behavior !== 'runner') continue;
+      const position = this.entityPosition(cat);
+      const resting = cat.deviceOn && this.tick - cat.startedTick < RUNNER.restTicks;
+      const distance = (n: Noise) => length(add(n.position, scale(position, -1)));
+      const heard = noises.filter((n) => (n.person || (n.by !== cat.index && !resting)) && distance(n) <= n.range);
+      if (heard.length > 0) this.startle(cat, position, heard.reduce((near, n) => (distance(n) < distance(near) ? n : near)), events);
+    }
+  }
+
+  private startle(cat: SimEntity, position: Vec3, noise: Noise, events: SimEvent[]): void {
+    const dx = position.x - noise.position.x;
+    const dz = position.z - noise.position.z;
+    if (dx * dx + dz * dz > 1e-6) cat.rot = rotToward(dx, dz);
+    if (!cat.active) this.activate(cat, noise.by, events);
+    cat.deviceOn = true;
+    cat.startedTick = this.tick;
+    cat.bodies[0].body.setRotation(yawQuat(cat.rot), true);
+    events.push({ type: 'meow', entity: cat.index, position });
   }
 
   private flamePosition(): Vec3 {
@@ -713,7 +760,7 @@ export class RunSim {
   }
 
   private propagateContacts(events: SimEvent[]): void {
-    const pending: { target: number; by: number; moving: boolean }[] = [];
+    const pending: { target: number; by: number; moving: boolean; body: RigidBody }[] = [];
     for (const e of this.entities) {
       if (!e.active) continue;
       for (const sb of e.bodies) {
@@ -731,7 +778,7 @@ export class RunSim {
             this.world.contactPair(c, other, (manifold) => {
               if (manifold.numContacts() > 0) touching = true;
             });
-            if (touching) pending.push({ target: owner, by: e.index, moving });
+            if (touching) pending.push({ target: owner, by: e.index, moving, body: sb.body });
           });
         }
       }
@@ -743,6 +790,7 @@ export class RunSim {
         else if (t.key === 'grandpa' && p.moving) this.setProp('grandpa', 'touch', events);
         continue;
       }
+      if (t.behavior === 'runner' && p.moving) this.noises.push({ position: toVec(p.body.translation()), range: Infinity, by: p.by, person: false });
       if (!t.trackable || t.active) continue;
       if (!t.hasDynamic && !t.behavior) {
         if (p.moving) this.activate(t, p.by, events);
@@ -800,6 +848,7 @@ export class RunSim {
     e.lastSqueak = this.tick;
     const position = this.entityPosition(e);
     events.push({ type: 'squeak', entity: e.index, position });
+    this.noises.push({ position, range: RUNNER.squeakRange, by: e.index, person: false });
     if (this.nearHead(position)) this.setProp('grandpa', 'squeak', events);
   }
 
@@ -825,6 +874,7 @@ export class RunSim {
       const position = toVec(d.body.translation());
       events.push({ type: 'impact', entity: d.entity, position, strength: Math.min(1, dv / 6) });
       if (!e.active) continue;
+      if (dv >= RUNNER.crashSpeed) this.noises.push({ position, range: RUNNER.crashRange, by: d.entity, person: false });
       if (d.mass >= IMPACT_MIN_MASS && prev.y <= -IMPACT_FALL_SPEED && dy >= 2.0 && this.nearHead(position)) {
         this.setProp('grandpa', 'impact', events);
       }
@@ -899,7 +949,7 @@ export class RunSim {
     const success = this.successTick !== null;
     const stages = this.stages;
     const partsUsed = this.layout.placements.length;
-    const devicesUsed = this.entities.filter((e) => e.role === 'part' && e.behavior !== null && e.active).length;
+    const devicesUsed = this.entities.filter((e) => e.role === 'part' && e.behavior !== null && DEVICE_BEHAVIORS.includes(e.behavior) && e.active).length;
     const frozenUsed = this.entities.some((e) => e.role === 'body' && e.active);
     const bonus = this.goal.bonus;
     const bonusMet =

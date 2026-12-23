@@ -26,8 +26,8 @@ function matches(files: string[], pattern: RegExp): string[] {
 
 const FORBIDDEN = /from ['"]three|document\.|window\.|Math\.random|Date\.now|performance\.now|Math\.(sin|cos|tan|atan2|exp|pow|log|hypot)\(|\*\*/;
 const ID_BRANCH =
-  /(===|!==|case) *['"](bowling_ball|ping_pong_ball|domino_set|ramp|plank|book|seesaw|spring_pad|fan|toy_car|squeaky_duck|candle_out|wake_grandpa|tv_on)['"]/;
-const PART_IDS = ['bowling_ball', 'ping_pong_ball', 'domino_set', 'ramp', 'plank', 'book', 'seesaw', 'spring_pad', 'fan', 'toy_car', 'squeaky_duck'];
+  /(===|!==|case) *['"](bowling_ball|ping_pong_ball|domino_set|ramp|plank|book|seesaw|spring_pad|fan|toy_car|squeaky_duck|cat|candle_out|wake_grandpa|tv_on)['"]/;
+const PART_IDS = ['bowling_ball', 'ping_pong_ball', 'domino_set', 'ramp', 'plank', 'book', 'seesaw', 'spring_pad', 'fan', 'toy_car', 'squeaky_duck', 'cat'];
 
 describe('AC-5 시뮬레이션 순수성', () => {
   test('AC-5 src/sim은 three·DOM·비결정 API를 쓰지 않는다', () => {
@@ -40,7 +40,7 @@ describe('AC-7 데이터 정의', () => {
     expect(matches(walk('src'), ID_BRANCH)).toEqual([]);
   });
 
-  test('AC-7 부품 11종, 가구 6그룹, 목표 3개가 데이터로 있다', () => {
+  test('AC-7 부품 12종, 가구 6그룹, 목표 3개가 데이터로 있다', () => {
     expect(PART_ORDER).toEqual(PART_IDS);
     expect(Object.keys(PARTS).sort()).toEqual([...PART_IDS].sort());
     expect(FURNITURE_GROUPS.map((g) => g.group)).toEqual(['bookshelf', 'sofa', 'coffee_table', 'side_table', 'armchair', 'tv_stand']);

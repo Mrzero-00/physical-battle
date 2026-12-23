@@ -287,6 +287,7 @@ describe('IV-4 시뮬레이션에서 쓰기', () => {
       for (let i = 0; i < 400; i++) sim.step();
       const fan = part(sim, 1);
       expect(wind(sim), '6초가 지나 멈춤').toBe(false);
+      expect(sim.checkNudge(0, 'stomp', 900, 2500, 0), '점프는 통하지 않음').toBe('miss');
       const a = (rot * Math.PI) / 12;
       const [xMm, zMm] = [Math.round((0.15 - Math.cos(a) * 1.0) * 1000), Math.round((2 + Math.sin(a) * 1.0) * 1000)];
       expect(sim.nudge(0, 'puff', xMm, zMm, rot), `입김 ${rot}`).toBe('ok');

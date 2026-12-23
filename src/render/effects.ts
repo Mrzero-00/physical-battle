@@ -1,4 +1,4 @@
-// 연출 입자 (성공 색종이·충돌 먼지, InstancedMesh 풀)
+// 연출 입자 (성공 색종이·충돌 먼지·입김, InstancedMesh 풀)
 import * as THREE from 'three';
 import { FURNITURE, ROOM } from '../sim/data/room';
 import type { Vec3 } from '../sim/math';
@@ -198,6 +198,25 @@ export class Effects {
         p.size = 0.03 + this.random() * 0.03;
         p.life = 0.4 + this.random() * 0.3;
       }, FX_COLORS.dust);
+    }
+  }
+
+  breath(position: Vec3, yaw: number): void {
+    if (!this.enabled) return;
+    this.dustPuffs += 1;
+    for (let i = 0; i < 10; i++) {
+      this.dust.spawn((p) => {
+        const angle = yaw + (this.random() - 0.5) * 0.7;
+        const speed = 2.4 + this.random() * 2.2;
+        p.x = position.x + Math.cos(yaw) * 0.32;
+        p.y = position.y + (this.random() - 0.5) * 0.08;
+        p.z = position.z - Math.sin(yaw) * 0.32;
+        p.vx = Math.cos(angle) * speed;
+        p.vz = -Math.sin(angle) * speed;
+        p.vy = (this.random() - 0.4) * 0.6;
+        p.size = 0.03 + this.random() * 0.03;
+        p.life = 0.4 + this.random() * 0.3;
+      }, FX_COLORS.breath);
     }
   }
 

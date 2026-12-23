@@ -30,7 +30,7 @@ function run(rig: CharacterRig, mood: Mood, seconds: number, reduced = false): {
   const squash: number[] = [];
   const lift: number[] = [];
   for (let t = 0; t < seconds; t += 1 / 60) {
-    rig.update({ mood, dt: 1 / 60, moveYaw: 1, cameraYaw: -0.9, interacted: false, focus: null, reduced });
+    rig.update({ mood, dt: 1 / 60, moveYaw: 1, cameraYaw: -0.9, interacted: false, aim: null, focus: null, reduced });
     squash.push(rig.squash);
     lift.push(rig.lift);
   }
@@ -83,7 +83,7 @@ describe('AP-9 캐릭터와 포즈', () => {
   test('AP-10 가만히 있다가 한 번 누르면 이동 방향으로 끝까지 돌고, 잠시 뒤 다시 카메라를 본다', () => {
     const rig = new CharacterRig(PLAYER_COLORS[0], 6);
     const step = (seconds: number, interacted = false) => {
-      for (let t = 0; t < seconds - 1e-6; t += 1 / 60) rig.update({ mood: 'idle', dt: 1 / 60, moveYaw: 1.6, cameraYaw: -0.9, interacted, focus: null, reduced: false });
+      for (let t = 0; t < seconds - 1e-6; t += 1 / 60) rig.update({ mood: 'idle', dt: 1 / 60, moveYaw: 1.6, cameraYaw: -0.9, interacted, aim: null, focus: null, reduced: false });
     };
     const toward = (yaw: number) => {
       const dir = rig.direction();
@@ -100,18 +100,74 @@ describe('AP-9 캐릭터와 포즈', () => {
     expect(toward(-0.9), '다시 카메라').toBeGreaterThanOrEqual(0.7);
   });
 
+  test('개입 동작: 입김은 뒤로 부풀렸다 앞으로 숙이고, 점프는 눌렸다 뛰고, 박수는 손을 두 번 모은다', () => {
+    const seconds = 0.5;
+    const puff = new CharacterRig(PLAYER_COLORS[0], 7);
+    const torso = find(puff.root, 'torso');
+    const lean: number[] = [];
+    const mouths = new Set<string>();
+    const fat: number[] = [];
+    for (let i = 0; i < seconds * 60; i++) {
+      run(puff, 'puff', 1 / 60);
+      lean.push(torso.rotation.z);
+      fat.push(puff.squash);
+      for (const name of ['mouthLine', 'mouthRound', 'mouthSmile']) if (find(puff.root, name).visible) mouths.add(name);
+    }
+    expect(Math.max(...fat), '부풀림').toBeGreaterThanOrEqual(1.1);
+    expect(Math.max(...lean), '뒤로 젖힘').toBeGreaterThanOrEqual(0.15);
+    expect(Math.min(...lean), '앞으로 숙임').toBeLessThanOrEqual(-0.3);
+    expect(lean.indexOf(Math.max(...lean))).toBeLessThan(lean.indexOf(Math.min(...lean)));
+    expect(mouths).toEqual(new Set(['mouthLine', 'mouthRound']));
+
+    const stomp = run(new CharacterRig(PLAYER_COLORS[1], 8), 'stomp', seconds);
+    expect(stomp.squash[0], '먼저 구름').toBeLessThanOrEqual(0.78);
+    expect(stomp.lift[0]).toBe(0);
+    expect(Math.max(...stomp.lift), '뜀').toBeGreaterThanOrEqual(0.18);
+
+    const clap = new CharacterRig(PLAYER_COLORS[2], 9);
+    const gaps: number[] = [];
+    for (let i = 0; i < seconds * 60; i++) {
+      run(clap, 'clap', 1 / 60);
+      gaps.push(Math.abs(find(clap.root, 'armL').rotation.y));
+    }
+    const closed = gaps.filter((v, i) => v > 0.5 && v >= (gaps[i - 1] ?? 0) && v > (gaps[i + 1] ?? 0));
+    expect(closed, '손을 모은 횟수').toHaveLength(2);
+    const dir = clap.direction();
+    expect(dir.x * Math.cos(-0.9) - dir.z * Math.sin(-0.9), '박수는 카메라를 봄').toBeGreaterThan(0.95);
+  });
+
+  test('발밑 화살표는 조준이 있을 때만 나오고, 몸이 어디를 보든 조준 방향을 가리킨다', () => {
+    const rig = new CharacterRig(PLAYER_COLORS[0], 10);
+    const ring = find(rig.root, 'ring') as THREE.Mesh;
+    const reach = () => {
+      ring.geometry.computeBoundingBox();
+      return (ring.geometry.boundingBox as THREE.Box3).max.x;
+    };
+    run(rig, 'walk', 0.2);
+    expect(reach(), '조준 없음').toBeCloseTo(0.36, 2);
+    for (const aim of [0, 1.3, -2.4]) {
+      rig.update({ mood: 'watch', dt: 1 / 60, moveYaw: 1, cameraYaw: -0.9, interacted: false, aim, focus: null, reduced: false });
+      expect(reach(), '조준 있음').toBeGreaterThan(0.7);
+      rig.root.updateMatrixWorld(true);
+      const tip = ring.localToWorld(new THREE.Vector3(1, 0, 0)).sub(ring.getWorldPosition(new THREE.Vector3()));
+      expect(tip.x).toBeCloseTo(Math.cos(aim), 5);
+      expect(tip.z).toBeCloseTo(-Math.sin(aim), 5);
+    }
+  });
+
   test('줄인 움직임이면 멈춰 있고, 가만히 있으면 카메라를 보며 깜빡인다', () => {
     const reduced = new CharacterRig(PLAYER_COLORS[0], 4);
     const still = run(reduced, 'walk', 1, true);
     expect(new Set(still.squash)).toEqual(new Set([1]));
     expect(new Set(still.lift)).toEqual(new Set([0]));
     expect(reduced.blinks).toBe(0);
-    for (const mood of ['idle', 'watch', 'cheer', 'slump'] as Mood[]) {
+    for (const mood of ['idle', 'watch', 'cheer', 'slump', 'puff', 'stomp', 'clap'] as Mood[]) {
       run(reduced, mood, 0.1, true);
       const arms = () => ['armL', 'armR'].map((n) => find(reduced.root, n).rotation.toArray().slice(0, 3));
       const before = arms();
-      run(reduced, mood, 0.4, true);
+      const after = run(reduced, mood, 0.4, true);
       expect(arms(), `줄인 움직임 ${mood}`).toEqual(before);
+      expect([new Set(after.lift), new Set(after.squash)], `줄인 움직임 ${mood}`).toEqual([new Set([0]), new Set([1])]);
     }
     const idle = new CharacterRig(PLAYER_COLORS[1], 5);
     run(idle, 'idle', 8);

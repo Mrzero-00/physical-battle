@@ -1,4 +1,4 @@
-// 콩 캐릭터 (모델·표정·기분별 움직임, 깜빡임, 표시 방향)
+// 콩 캐릭터 (모델·표정·기분별 움직임, 개입 동작, 깜빡임, 표시 방향, 발밑 화살표)
 import * as THREE from 'three';
 import { createSeededRandom } from '../utils/random';
 import { addFace, cachedGeometry, helmetGeometry, mergePainted, painted, paintedMaterial, placed, setFace, solidMaterial, surfacePatch, type FaceState, type Surface } from './meshes';
@@ -13,6 +13,7 @@ export interface CharacterInput {
   moveYaw: number;
   cameraYaw: number;
   interacted: boolean;
+  aim: number | null;
   focus: { x: number; y: number; z: number } | null;
   reduced: boolean;
 }
@@ -28,6 +29,11 @@ const TURN_IDLE = 9;
 const IDLE_DELAY = 0.8;
 const BLINK_SECONDS = 0.13;
 const WATCH_TURN = 0.65;
+const CLAP_REACH = 1.9;
+const CLAP_INWARD = 0.62;
+export const ACT_SECONDS = 0.5;
+const ACTS: Mood[] = ['puff', 'stomp', 'clap'];
+const STILL_ACT = 0.3;
 
 export function beanRadius(y: number): number {
   const u = Math.max(-1, Math.min(1, (2 * y) / BODY_HEIGHT - 1));
@@ -49,6 +55,17 @@ function bodyGeometry(): THREE.BufferGeometry {
       points.push(new THREE.Vector2(Math.max(0.0001, beanRadius(y)), y));
     }
     return new THREE.LatheGeometry(points, 40);
+  });
+}
+
+function ringGeometry(): THREE.BufferGeometry {
+  return cachedGeometry('bean-ring', () => painted(placed(new THREE.RingGeometry(0.31, 0.36, 48), { rx: -Math.PI / 2 }), FACE_COLORS.white));
+}
+
+function arrowRingGeometry(): THREE.BufferGeometry {
+  return cachedGeometry('bean-ring-arrow', () => {
+    const head = new THREE.Shape([new THREE.Vector2(0.76, 0), new THREE.Vector2(0.41, 0.21), new THREE.Vector2(0.41, -0.21)]);
+    return mergePainted([ringGeometry(), painted(placed(new THREE.ShapeGeometry(head), { rx: -Math.PI / 2 }), FACE_COLORS.white)]);
   });
 }
 
@@ -113,9 +130,8 @@ export function characterGroup(color: string): THREE.Group {
     leg.add(legMesh);
     bounce.add(leg);
   }
-  const ring = new THREE.Mesh(cachedGeometry('bean-ring', () => new THREE.RingGeometry(0.31, 0.36, 48)), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
+  const ring = new THREE.Mesh(ringGeometry(), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
   ring.name = 'ring';
-  ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.024;
   root.add(ring);
   return root;
@@ -138,6 +154,7 @@ export class CharacterRig {
   private readonly torso: THREE.Object3D;
   private readonly arms: THREE.Object3D[];
   private readonly legs: THREE.Object3D[];
+  private readonly ring: THREE.Mesh;
   private readonly random: () => number;
   private time = 0;
   private phase = 0;
@@ -157,6 +174,7 @@ export class CharacterRig {
     this.torso = find('torso');
     this.arms = [find('armL'), find('armR')];
     this.legs = [find('legL'), find('legR')];
+    this.ring = find('ring') as THREE.Mesh;
     this.random = createSeededRandom(seed);
     this.nextBlink = 1.2 + this.random() * 2.5;
   }
@@ -183,7 +201,13 @@ export class CharacterRig {
     const armZ = [0, 0];
     const legZ = [0, 0];
     const legY = [0.12, 0.12];
+    const armY = [0, 0];
+    let armLength = 1;
+    let legSpread = 0;
     let lean = 0;
+    const act = ACTS.includes(mood);
+    if (act && !reduced) this.phase += dt;
+    const t = reduced ? STILL_ACT : Math.min(1, this.phase / ACT_SECONDS);
 
     if (mood === 'walk') {
       if (!reduced) this.phase += dt * 11;
@@ -216,6 +240,34 @@ export class CharacterRig {
         const localZ = (s * dx + c * dz) / d;
         face.look = { y: Math.max(-0.03, Math.min(0.03, (dy / d) * 0.05)), z: Math.max(-0.035, Math.min(0.035, localZ * 0.05)) };
       }
+    } else if (mood === 'puff') {
+      const fill = t < 0.2 ? t / 0.2 : Math.max(0, 1 - (t - 0.2) / 0.12);
+      const blow = t < 0.2 ? 0 : Math.sin(((t - 0.2) / 0.8) * Math.PI);
+      squash = 1 + 0.12 * fill - 0.08 * blow;
+      lean = 0.18 * fill - 0.34 * blow;
+      armZ[0] = armZ[1] = -1.1 * blow;
+      face.mouth = t < 0.2 ? 'line' : 'round';
+      face.eyes = blow > 0.2 ? 'shut' : 'open';
+    } else if (mood === 'stomp') {
+      const slam = t < 0.25 ? 1 - t / 0.25 : t > 0.75 ? 1 - (t - 0.75) / 0.25 : 0;
+      const hop = t < 0.25 ? 0 : Math.sin(Math.min(1, (t - 0.25) / 0.5) * Math.PI);
+      squash = 1 - 0.28 * slam + 0.08 * hop;
+      lift = 0.2 * hop;
+      legSpread = 0.45 * slam;
+      armX[0] = 0.5 + 1.3 * Math.max(slam, hop);
+      armX[1] = -armX[0];
+      face.mouth = 'open';
+    } else if (mood === 'clap') {
+      const shut = 1 - Math.abs(Math.cos(t * Math.PI * 2));
+      squash = 1 + 0.04 * shut;
+      lift = 0.03 * shut;
+      armLength = CLAP_REACH;
+      armX[0] = armX[1] = 0;
+      armZ[0] = armZ[1] = 1.45;
+      armY[0] = -CLAP_INWARD * shut;
+      armY[1] = CLAP_INWARD * shut;
+      face.mouth = 'open';
+      face.eyes = 'happy';
     } else if (mood === 'cheer') {
       const j = Math.abs(Math.sin(this.time * 5.2));
       lift = 0.24 * j;
@@ -244,7 +296,8 @@ export class CharacterRig {
     if (reduced) {
       squash = 1;
       lift = 0;
-      armZ[0] = armZ[1] = legZ[0] = legZ[1] = 0;
+      if (!act) armZ[0] = armZ[1] = 0;
+      legZ[0] = legZ[1] = legSpread = 0;
       legY[0] = legY[1] = 0.12;
       lean = 0;
       this.blinkLeft = 0;
@@ -262,11 +315,14 @@ export class CharacterRig {
     this.torso.rotation.set(0, 0, lean);
     this.torso.position.y = BODY_BOTTOM;
     for (let i = 0; i < 2; i++) {
-      this.arms[i].rotation.set(armX[i], 0, armZ[i]);
-      this.legs[i].rotation.set(0, 0, legZ[i]);
+      this.arms[i].rotation.set(armX[i], armY[i], armZ[i]);
+      this.arms[i].scale.y = armLength;
+      this.legs[i].rotation.set(i === 0 ? legSpread : -legSpread, 0, legZ[i]);
       this.legs[i].position.y = legY[i];
     }
     setFace(this.torso, face);
+    this.ring.geometry = input.aim === null ? ringGeometry() : arrowRingGeometry();
+    this.ring.rotation.y = (input.aim ?? this.yaw) - this.yaw;
   }
 
   headHeight(): number {
@@ -278,12 +334,12 @@ export class CharacterRig {
   }
 
   private updateYaw(input: CharacterInput): void {
-    const acting = input.mood === 'walk' || input.interacted;
+    const acting = input.mood === 'walk' || input.interacted || ACTS.includes(input.mood);
     this.faceMoveLeft = acting ? IDLE_DELAY : Math.max(0, this.faceMoveLeft - input.dt);
     let desired = input.cameraYaw;
     let rate = TURN_IDLE;
     if (acting || (input.mood === 'idle' && this.faceMoveLeft > 0)) {
-      desired = input.moveYaw;
+      desired = input.mood === 'clap' ? input.cameraYaw : input.moveYaw;
       rate = TURN_FAST;
     } else if (input.mood === 'watch' && input.focus) {
       const toFocus = Math.atan2(-(input.focus.z - this.root.position.z), input.focus.x - this.root.position.x);

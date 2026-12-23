@@ -3,11 +3,11 @@ import { Sfx } from '../audio/Sfx';
 import { Loop } from '../core/Loop';
 import { DEVICES, DEVICE_ORDER, keyNames, type DeviceId } from '../input/devices';
 import { Input } from '../input/Input';
-import type { Mood } from '../render/character';
+import { ACT_SECONDS, type Mood } from '../render/character';
 import { PLAYER_COLORS } from '../render/palette';
 import { Stage, type CameraMode, type CharacterView } from '../render/Stage';
 import { GOALS, type GoalDef } from '../sim/data/goals';
-import type { PartKind } from '../sim/data/parts';
+import { PARTS, type PartKind } from '../sim/data/parts';
 import { PROPS } from '../sim/data/room';
 import { budgetKinds, cloneLayout, validateLayout, type Layout, type Rect } from '../sim/layout';
 import { add, vec, yawCos, yawSin } from '../sim/math';
@@ -30,7 +30,6 @@ const MAX_TICKS_PER_FRAME = 16;
 const DT = 1 / TICK_RATE;
 const DUST_STRENGTH = 0.3;
 const JOIN_HOP_SECONDS = 1;
-const ACT_SECONDS = 0.5;
 const BASELINE_TICKS_PER_FRAME = 40;
 
 const SCREEN_FOR: Record<Phase, ScreenName> = {
@@ -104,6 +103,7 @@ export class Game {
   private baseline: RunSim | null = null;
   private help: 'saved' | 'spoiled' | null = null;
   private lastSeconds = 0;
+  private hasCat = false;
   private readonly resultKeys = new ResultKeys(() => this.input.resetHeld());
   private replayState = { active: false, hash: null as string | null, matches: null as boolean | null };
   private bannerTime = 0;
@@ -241,6 +241,7 @@ export class Game {
     this.disposeSim();
     this.spectators = spectatorSpots(this.goal, this.build.layout);
     this.takeStands([]);
+    this.hasCat = this.build.layout.placements.some((p) => PARTS[p.kind].behavior === 'runner');
     this.sim = new RunSim(this.R, this.goal, this.build.snapshot(), { players: this.mode });
     this.syncLayout();
     this.stage.startRun(this.sim);
@@ -573,7 +574,7 @@ export class Game {
       this.holdTime[i] = this.lastSeconds > 0 && intent.runHeld ? this.holdTime[i] + dt : 0;
       if (this.build.players[i].pose) continue;
       this.moving[i] = moveCharacter(this.characters[i], intent, dt, this.obstacles);
-      const kind = intent.action ? 'puff' : intent.freeze ? 'stomp' : null;
+      const kind = intent.action ? 'puff' : intent.freeze ? 'stomp' : intent.cycle && this.hasCat ? 'clap' : null;
       if (kind && !this.acting[i].kind) this.tryNudge(sim, i, kind);
     }
     if (this.holdGauge() >= 1) sim.endLastChance();
@@ -609,6 +610,7 @@ export class Game {
     faceToward(c, yawCos(rot), -yawSin(rot));
     this.sfx.nudge(kind);
     if (kind === 'stomp') this.stage.impact(-1 - player, vec(c.x, 0.05, c.z), 0.6);
+    if (kind === 'puff') this.stage.breath(vec(c.x, 0.5, c.z), facingYaw(c));
   }
 
   private syncLastChance(sim: RunSim): void {
@@ -647,7 +649,9 @@ export class Game {
       const on = devices.filter(this.isConnected);
       const result = this.aims[i]?.result;
       const state = result === 'frozen' || result === 'used' ? result : on.length === 0 ? 'lost' : result === 'far' ? 'far' : 'near';
-      return { state, keys: [['puff', keyNames(on, 'place')], ['stomp', keyNames(on, 'freeze')]] };
+      const keys: HelperView['keys'] = [['puff', keyNames(on, 'place')], ['stomp', keyNames(on, 'freeze')]];
+      if (this.hasCat) keys.push(['clap', keyNames(on, 'cycle')]);
+      return { state, keys };
     });
   }
 
@@ -658,6 +662,10 @@ export class Game {
         if (e.strength >= DUST_STRENGTH) this.stage.impact(e.entity, e.position, e.strength);
       } else if (e.type === 'squeak') {
         this.sfx.squeak();
+      } else if (e.type === 'meow') {
+        const { x, y } = this.stage.project(add(e.position, vec(0, 0.35, 0)));
+        this.sfx.meow();
+        this.screens.popup({ x: x + 34, y }, '냐앙!');
       } else if (e.type === 'nudge') {
         this.showAct(e.nudge.player, e.nudge.kind, e.nudge.rot);
         if (this.phase === 'action' && this.R && this.preRunLayout) this.baseline ??= new RunSim(this.R, this.goal, cloneLayout(this.preRunLayout));
@@ -714,6 +722,7 @@ export class Game {
         visible: title || (this.session !== null && i < this.mode && this.phase !== 'summary'),
         frozen: !title && Boolean(this.build.players[i]?.pose),
         interacted: building && this.touched[i],
+        aim: this.aims[i]?.result === 'ok' ? (this.aims[i].rot * Math.PI) / 12 : null,
         mood: this.moodOf(i),
       };
     });

@@ -37,6 +37,7 @@ export interface CharacterView {
   visible: boolean;
   frozen: boolean;
   interacted: boolean;
+  aim: number | null;
   mood: Mood;
 }
 
@@ -69,6 +70,12 @@ const FIT_MARGIN = 0.35;
 const IMPACT_GAP = 0.15;
 const HOP_SECONDS = 0.7;
 const FAN_SPIN = 25;
+const RUN_HOP = 0.08;
+const RUN_HOP_RATE = 16;
+const ACTION_FOLLOW = 0.35;
+const ACTION_ZOOM = 0.2;
+const TAG_HEIGHT = 1.2;
+const WALKER_MARGIN = 0.5;
 const RESULT_CARD_SPACE = 490;
 const RESULT_MARGIN = 20;
 const HELMET_DROP = 0.17;
@@ -99,6 +106,7 @@ interface RunVisual {
   body: number;
   group: THREE.Object3D;
   blades: THREE.Object3D | null;
+  hops: boolean;
 }
 
 const ghostMaterials = new Map<string, THREE.MeshStandardMaterial>();
@@ -318,7 +326,7 @@ export class Stage {
         if (!sb.def) return;
         const group = bodyGroup(sb.def, style);
         this.runRoot.add(group);
-        this.runVisuals.push({ entity: e.index, body: i, group, blades: group.getObjectByName('blades') ?? null });
+        this.runVisuals.push({ entity: e.index, body: i, group, blades: group.getObjectByName('blades') ?? null, hops: e.behavior === 'runner' });
         if (e.role === 'body' && e.player !== null) this.poses[e.player] = group;
       });
     }
@@ -331,7 +339,8 @@ export class Stage {
       const body = e.bodies[v.body].body;
       const t = body.translation();
       const r = body.rotation();
-      v.group.position.set(t.x, t.y, t.z);
+      const hop = v.hops && sim.isRunning(e) && !this.reduced ? RUN_HOP * Math.abs(Math.sin(this.clock * RUN_HOP_RATE)) : 0;
+      v.group.position.set(t.x, t.y + hop, t.z);
       v.group.quaternion.set(r.x, r.y, r.z, r.w);
       if (v.blades && sim.isRunning(e) && !this.reduced) v.blades.rotation.x += dt * FAN_SPIN;
     }
@@ -377,6 +386,10 @@ export class Stage {
     this.effects.puff(position, strength);
   }
 
+  breath(position: Vec3, yaw: number): void {
+    this.effects.breath(position, yaw);
+  }
+
   clearEffects(): void {
     this.effects.clear();
     this.lastImpact.clear();
@@ -418,7 +431,7 @@ export class Stage {
       if (pose && view.frozen) this.updatePose(pose, view.mood);
       if (!rig.root.visible) return;
       rig.root.position.set(view.x, 0, view.z);
-      rig.update({ mood: view.mood, dt, moveYaw: view.gameYaw, cameraYaw: CAMERA_YAW, interacted: view.interacted, focus: this.focus, reduced: this.reduced });
+      rig.update({ mood: view.mood, dt, moveYaw: view.gameYaw, cameraYaw: CAMERA_YAW, interacted: view.interacted, aim: view.aim, focus: this.focus, reduced: this.reduced });
     });
   }
 
@@ -448,7 +461,20 @@ export class Stage {
     if (cone) cone.position.y = 0.75 + (still ? 0 : 0.1 * Math.sin(t * 5));
   }
 
+  private actionShare(): number {
+    const walkers = this.views.filter((v) => v.visible && !v.frozen).map((v) => new THREE.Vector3(v.x, TAG_HEIGHT, v.z));
+    for (let share = 1; share > 0.05; share -= 0.1) {
+      const target = this.overviewTarget.clone().lerp(this.focus, ACTION_FOLLOW * share);
+      const zoom = 1 + ACTION_ZOOM * share;
+      const halfWidth = this.viewWidth / 2 / zoom - WALKER_MARGIN;
+      const halfHeight = this.viewHeight / 2 / zoom - WALKER_MARGIN;
+      if (walkers.every((p) => Math.abs(p.clone().sub(target).dot(SCREEN_RIGHT)) <= halfWidth && Math.abs(p.clone().sub(target).dot(SCREEN_UP)) <= halfHeight)) return share;
+    }
+    return 0;
+  }
+
   private updateCamera(dt: number): void {
+    const share = this.cameraMode === 'action' ? this.actionShare() : 0;
     const besideCard = this.cameraMode === 'title' || this.cameraMode === 'result';
     const desired =
       this.cameraMode === 'overview'
@@ -456,9 +482,9 @@ export class Stage {
         : besideCard
           ? this.resultTarget
           : this.cameraMode === 'action'
-            ? this.overviewTarget.clone().lerp(this.focus, 0.35)
+            ? this.overviewTarget.clone().lerp(this.focus, ACTION_FOLLOW * share)
             : this.focus;
-    const desiredZoom = this.cameraMode === 'overview' ? 1 : besideCard ? this.resultZoom : this.cameraMode === 'action' ? 1.2 : 1.9;
+    const desiredZoom = this.cameraMode === 'overview' ? 1 : besideCard ? this.resultZoom : this.cameraMode === 'action' ? 1 + ACTION_ZOOM * share : 1.9;
     const k = 1 - Math.exp(-dt * 3.5);
     this.target.lerp(desired, k);
     this.zoom += (desiredZoom - this.zoom) * k;

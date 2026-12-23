@@ -12,11 +12,12 @@ export type PartKind =
   | 'spring_pad'
   | 'fan'
   | 'toy_car'
-  | 'squeaky_duck';
+  | 'squeaky_duck'
+  | 'cat';
 
 export type PoseKind = 'pillar' | 'slope';
 
-export type Behavior = 'blower' | 'motor' | 'launcher' | 'squeaker';
+export type Behavior = 'blower' | 'motor' | 'launcher' | 'squeaker' | 'runner';
 
 export type ShapeDef =
   | { type: 'box'; half: Vec3; offset?: Vec3 }
@@ -34,6 +35,7 @@ export interface BodyDef {
   friction: number;
   restitution: number;
   ccd?: boolean;
+  upright?: boolean;
 }
 
 export interface SensorDef {
@@ -90,7 +92,9 @@ export const WIND = {
 export const LAUNCH = { forward: 2.0, up: 6.5, cooldownTicks: 30 };
 export const MOTOR = { speed: 1.6, seconds: 4 };
 export const SQUEAK_COOLDOWN = 30;
-export const RUN_SECONDS: Partial<Record<Behavior, number>> = { blower: WIND.seconds, motor: MOTOR.seconds };
+export const RUNNER = { speed: 2.5, seconds: 1.5, restTicks: 30, squeakRange: 3.0, crashRange: 2.0, crashSpeed: 3.0 };
+export const RUN_SECONDS: Partial<Record<Behavior, number>> = { blower: WIND.seconds, motor: MOTOR.seconds, runner: RUNNER.seconds };
+export const DEVICE_BEHAVIORS: Behavior[] = ['blower', 'motor', 'launcher', 'squeaker'];
 
 const COS15 = cosStep(2);
 const SIN15 = sinStep(2);
@@ -136,6 +140,7 @@ export const PART_ORDER: PartKind[] = [
   'fan',
   'toy_car',
   'squeaky_duck',
+  'cat',
 ];
 
 export const PARTS: Record<PartKind, PartDef> = {
@@ -390,6 +395,31 @@ export const PARTS: Record<PartKind, PartDef> = {
     sensors: [],
     joints: [],
     behavior: 'squeaker',
+  },
+  cat: {
+    kind: 'cat',
+    label: '고양이',
+    icon: '🐈',
+    color: '#e05a00',
+    halfX: 0.17,
+    halfZ: 0.17,
+    height: 0.28,
+    surface: null,
+    bodies: [
+      {
+        role: 'cat',
+        motion: 'dynamic',
+        offset: vec(0, 0.14, 0),
+        shapes: [{ type: 'cylinder', radius: 0.17, halfHeight: 0.14 }],
+        density: 118,
+        friction: 0.4,
+        restitution: 0.05,
+        upright: true,
+      },
+    ],
+    sensors: [],
+    joints: [],
+    behavior: 'runner',
   },
 };
 

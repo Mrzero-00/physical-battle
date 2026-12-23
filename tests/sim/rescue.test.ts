@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { obstaclesFor } from '../../src/game/characters';
 import { GOALS } from '../../src/sim/data/goals';
 import { ROOM } from '../../src/sim/data/room';
+import { NUDGE_KINDS } from '../../src/sim/nudge';
 import { loadRapier } from '../../src/sim/rapier';
 import { RunSim, simulate } from '../../src/sim/run';
 import { RESCUES, type Rescue } from '../fixtures/m2-rescues';
@@ -25,7 +26,7 @@ describe('IV-8 개입이 결과를 바꾸는 배치', () => {
   test('살리는 것은 종류마다, 창에서 살리는 것, 여유 있는 것, 망치는 것이 하나 이상 있다', () => {
     const kinds = (list: Rescue[]) => new Set(list.map((r) => r.nudge.kind));
     const saved = RESCUES.filter((r) => r.effect === 'saved');
-    expect(kinds(saved)).toEqual(new Set(['puff', 'stomp']));
+    expect(kinds(saved)).toEqual(new Set(NUDGE_KINDS));
     expect(saved.some((r) => r.inWindow && r.sure)).toBe(true);
     expect(RESCUES.some((r) => r.effect === 'spoiled')).toBe(true);
   });

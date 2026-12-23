@@ -48,8 +48,8 @@ describe('AP-6 팔레트', () => {
     expect(val(rgb(SCENE_COLORS.rug))).toBeGreaterThanOrEqual(0.75);
   });
 
-  test('AP-6 부품 11색은 선명하고 서로·바닥·플레이어·상태색과 구분된다', () => {
-    expect(parts).toHaveLength(11);
+  test('AP-6 부품 12색은 선명하고 서로·바닥·플레이어·상태색과 구분된다', () => {
+    expect(parts).toHaveLength(12);
     for (const [k, c] of parts) {
       expect(sat(c), k).toBeGreaterThanOrEqual(0.45);
       expect(val(c), k).toBeGreaterThanOrEqual(0.75);

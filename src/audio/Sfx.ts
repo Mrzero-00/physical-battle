@@ -12,11 +12,12 @@ export interface AudioCounts {
   puff: number;
   stomp: number;
   clap: number;
+  meow: number;
   whistle: number;
 }
 
 export class Sfx {
-  readonly counts: AudioCounts = { place: 0, impact: 0, squeak: 0, fan: 0, success: 0, fail: 0, puff: 0, stomp: 0, clap: 0, whistle: 0 };
+  readonly counts: AudioCounts = { place: 0, impact: 0, squeak: 0, fan: 0, success: 0, fail: 0, puff: 0, stomp: 0, clap: 0, meow: 0, whistle: 0 };
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
@@ -59,9 +60,9 @@ export class Sfx {
     osc.stop(t + length + 0.02);
   }
 
-  private burst(frequency: number, length: number, volume: number): void {
+  private burst(frequency: number, length: number, volume: number, start = 0): void {
     if (!this.ctx || !this.master || !this.noise) return;
-    const t = this.ctx.currentTime;
+    const t = this.ctx.currentTime + start;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
     const filter = this.ctx.createBiquadFilter();
@@ -99,9 +100,15 @@ export class Sfx {
       this.tone('sine', 150, 45, 0, 0.22, 0.45);
       this.burst(320, 0.14, 0.3);
     } else {
-      this.burst(2600, 0.05, 0.35);
-      this.burst(1900, 0.09, 0.25);
+      this.burst(2600, 0.07, 0.4, 0.12);
+      this.burst(2200, 0.09, 0.4, 0.37);
     }
+  }
+
+  meow(): void {
+    this.counts.meow += 1;
+    this.tone('triangle', 620, 980, 0, 0.14, 0.24);
+    this.tone('triangle', 980, 520, 0.12, 0.32, 0.22);
   }
 
   whistle(): void {
