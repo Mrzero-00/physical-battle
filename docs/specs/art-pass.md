@@ -240,7 +240,7 @@ art: {
 |---|---|
 | 새 렌더 모듈 | `src/render/palette.ts`, `src/render/character.ts`, `src/render/room.ts`, `src/render/effects.ts` |
 | 수정 | `src/render/meshes.ts`, `src/render/Stage.ts`, `src/core/Renderer.ts`, `src/game/Game.ts`, `src/vite-env.d.ts`, `src/styles.css`, `index.html`, `src/ui/Screens.ts`(필요할 때만) |
-| 테스트 | `tests/helpers/art-metrics.ts`, `tests/fixtures/art-baseline.json`(0단계 커밋), `tests/fixtures/art-stress.ts`, `tests/render/*.test.ts`, `tests/visual.spec.ts`, `tests/play.spec.ts`, `vitest.config.ts` |
+| 테스트 | `tests/helpers/art-metrics.ts`, `tests/art-baseline.spec.ts`, `tests/fixtures/art-baseline.json`(0단계 커밋), `tests/helpers/game.ts`(공통 브라우저 도우미), `tests/helpers/ui-contrast.ts`(글자 대비), `tests/fixtures/art-stress.ts`, `tests/render/*.test.ts`, `tests/visual.spec.ts`, `tests/play.spec.ts`, `vitest.config.ts` |
 | 바꾸지 않음 | `src/sim/**`, `tests/sim/**`, `tests/fixtures/m1-solutions.ts`, `src/audio/**`, `src/input/**`, `src/game/{build,characters,session}.ts`, `package.json`, `package-lock.json`, `playwright.config.ts`, `.ax/**` |
 
 ## 확인 필요

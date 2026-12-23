@@ -1,15 +1,19 @@
-// 브라우저 테스트 도우미 (게임 열기·진단 읽기·단계 대기·키 누르기·배치 불러오기·연속 표본)
+// 브라우저 테스트 도우미 (게임 열기·진단 읽기·단계 대기·키 누르기·배치 불러오기·연속 표본·확대 촬영)
 import { expect, type Page } from '@playwright/test';
 import type { Layout } from '../../src/sim/layout';
 
 export type Diag = NonNullable<Window['__THREE_GAME_DIAGNOSTICS__']>;
 
-export interface Clip {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+export interface RunSample {
+  phase: string;
+  tick: number;
+  success: boolean;
+  calls: number;
+  moods: string[];
 }
+
+const VIEW = { width: 1280, height: 720 };
+const CLOSEUP_SCALE = 2;
 
 export function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -74,9 +78,37 @@ export async function sampleDiag(page: Page, ms: number, step: number): Promise<
   );
 }
 
-export function clipAround(points: { x: number; y: number }[], width: number, height: number): Clip {
-  const cx = points.reduce((s, p) => s + p.x, 0) / points.length;
-  const cy = points.reduce((s, p) => s + p.y, 0) / points.length;
+export async function recordRuns(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const log: { phase: string; tick: number; success: boolean; calls: number; moods: string[] }[] = [];
+    (window as unknown as { __runLog: typeof log }).__runLog = log;
+    window.setInterval(() => {
+      const d = window.__THREE_GAME_DIAGNOSTICS__;
+      if (!d?.run || !['action', 'replay', 'result'].includes(d.phase)) return;
+      log.push({ phase: d.phase, tick: d.run.tick, success: d.run.success, calls: d.renderer.calls, moods: d.art.characters.filter((c) => c.visible).map((c) => c.mood) });
+    }, 50);
+  });
+}
+
+export async function runLog(page: Page): Promise<RunSample[]> {
+  return page.evaluate(() => (window as unknown as { __runLog: RunSample[] }).__runLog);
+}
+
+async function resizeView(page: Page, scale: number): Promise<void> {
+  await page.setViewportSize({ width: VIEW.width * scale, height: VIEW.height * scale });
+  await page.waitForFunction((w) => window.__THREE_GAME_DIAGNOSTICS__?.canvas.clientWidth === w, VIEW.width * scale);
+}
+
+export async function closeup(page: Page, path: string, players: number[], width: number, height: number): Promise<void> {
+  await resizeView(page, CLOSEUP_SCALE);
+  await page.waitForTimeout(500);
+  const heads = (await diag(page)).art.characters.filter((_, i) => players.includes(i)).map((c) => c.head);
+  const points = heads.filter((h) => h !== null);
+  expect(points.length, `${path} 머리 위치`).toBe(players.length);
+  const center = (pick: (p: { x: number; y: number }) => number) => points.reduce((sum, p) => sum + pick(p), 0) / points.length;
   const clamp = (v: number, max: number) => Math.round(Math.max(0, Math.min(max, v)));
-  return { x: clamp(cx - width / 2, 1280 - width), y: clamp(cy - height * 0.35, 720 - height), width, height };
+  const x = clamp(center((p) => p.x) - width / 2, VIEW.width * CLOSEUP_SCALE - width);
+  const y = clamp(center((p) => p.y) - height * 0.4, VIEW.height * CLOSEUP_SCALE - height);
+  await page.screenshot({ path, clip: { x, y, width, height } });
+  await resizeView(page, 1);
 }

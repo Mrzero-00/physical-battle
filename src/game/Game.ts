@@ -497,7 +497,7 @@ export class Game {
     this.stage.setCharacters(views);
     this.stage.setGlow((this.phase === 'goal' || building) && !this.reducedMotion);
     this.stage.update(dt);
-   const awake = (this.phase === 'action' || this.phase === 'replay' || this.phase === 'result') && this.props.grandpa;
+    const awake = (this.phase === 'action' || this.phase === 'replay' || this.phase === 'result') && this.props.grandpa;
     this.screens.setGrandpa(this.phase === 'title' ? null : this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake);
     const bp = this.phase === 'result' && this.outcome && !this.outcome.success ? this.outcome.breakPoint : null;
     this.screens.setBreak(bp ? this.stage.project(add(bp.position, vec(0, 1.25, 0))) : null);

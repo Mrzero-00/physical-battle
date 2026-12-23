@@ -288,8 +288,7 @@ export class CharacterRig {
       const toFocus = Math.atan2(-(input.focus.z - this.root.position.z), input.focus.x - this.root.position.x);
       desired = input.cameraYaw + Math.max(-WATCH_TURN, Math.min(WATCH_TURN, wrap(toFocus - input.cameraYaw)));
       rate = TURN_IDLE;
-    }
-    else if (input.mood === 'cheer' || input.mood === 'slump' || this.idleTime > IDLE_DELAY) {
+    } else if (input.mood === 'cheer' || input.mood === 'slump' || this.idleTime > IDLE_DELAY) {
       desired = input.cameraYaw;
       rate = TURN_IDLE;
     }

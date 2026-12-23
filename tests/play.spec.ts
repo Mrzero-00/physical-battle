@@ -1,40 +1,28 @@
-// M1 플레이 테스트 (2인 실제 입력·모의 패드·세 목표 완주·실패와 수리·리플레이 해시, AC-16~AC-27)
+// 플레이 테스트 (2인 실제 입력·모의 패드·세 목표 완주·실패와 수리·리플레이 해시, 캐릭터 반응·소품·연출·글자 대비)
 import { expect, test, type Page } from '@playwright/test';
+import { SCENE_COLORS } from '../src/render/palette';
 import { GOALS } from '../src/sim/data/goals';
 import type { Layout } from '../src/sim/layout';
 import { loadRapier } from '../src/sim/rapier';
 import { simulate } from '../src/sim/run';
 import { M1_SOLUTIONS } from './fixtures/m1-solutions';
+import { closeup, collectErrors, diag, enterBuild, hold, loadLayout, openGame, recordRuns, runLog, sampleDiag, waitPhase, type Diag } from './helpers/game';
+import { colorHex, contrastOf, cssColor } from './helpers/ui-contrast';
 
 const SHOTS = 'artifacts/m1';
+const ART = 'artifacts/art';
+const FRESH_PROPS = { grandpa: 'sleep', candle: 'lit', tv: 'off' };
 
-type Diag = NonNullable<Window['__THREE_GAME_DIAGNOSTICS__']>;
-
-async function diag(page: Page): Promise<Diag> {
-  return page.evaluate(() => {
-    const d = window.__THREE_GAME_DIAGNOSTICS__;
-    if (!d) throw new Error('no diagnostics');
-    return JSON.parse(JSON.stringify(d));
-  });
-}
-
-async function waitPhase(page: Page, phase: string, timeout = 60_000): Promise<void> {
-  await page.waitForFunction((p) => window.__THREE_GAME_DIAGNOSTICS__?.phase === p, phase, { timeout });
-}
+const POSE_PAIR: Layout = {
+  placements: [],
+  bodies: [
+    { player: 0, pose: 'pillar', gx: -7, gz: 11, yMm: 0, rot: 20 },
+    { player: 1, pose: 'slope', gx: 0, gz: 11, yMm: 0, rot: 20 },
+  ],
+};
 
 async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
-}
-
-async function hold(page: Page, keys: string[], ms: number): Promise<void> {
-  for (const k of keys) await page.keyboard.down(k);
-  await page.waitForTimeout(ms);
-  for (const k of keys) await page.keyboard.up(k);
-}
-
-async function loadLayout(page: Page, layout: Layout): Promise<void> {
-  const result = await page.evaluate((l) => window.__THREE_GAME_TEST_HOOKS__?.loadLayout(l), layout);
-  expect(result, JSON.stringify(result)).toMatchObject({ ok: true });
 }
 
 function solution(goal: string, minStars = 1): Layout {
@@ -62,14 +50,39 @@ async function runAndWaitResult(page: Page, key: string | null): Promise<Diag> {
   return diag(page);
 }
 
+async function expectContrast(page: Page, selector: string, least: number): Promise<void> {
+  expect(await contrastOf(page, selector, SCENE_COLORS.background), `AP-15 ${selector} 글자 대비`).toBeGreaterThanOrEqual(least);
+}
+
+async function expectResultView(page: Page): Promise<void> {
+  const card = await page.locator('#screen-result .result-card').boundingBox();
+  if (!card) throw new Error('missing result card');
+  const expectHeads = (d: Diag) => {
+    for (const { head } of d.art.characters.filter((c) => c.visible)) {
+      if (!head) throw new Error('missing head');
+      expect(head.x >= 0 && head.x <= 1280 && head.y >= 0 && head.y <= 720, `AP-11 머리가 화면 안 ${JSON.stringify(head)}`).toBe(true);
+      expect(head.x >= card.x && head.x <= card.x + card.width && head.y >= card.y && head.y <= card.y + card.height, 'AP-11 머리가 결과 카드와 겹침').toBe(false);
+    }
+  };
+  expectHeads(await diag(page));
+  await expect.poll(async () => (await diag(page)).camera.roomBounds.maxX, { message: 'AP-11 방이 결과 카드 왼쪽에 들어옴' }).toBeLessThan(card.x);
+  const settled = await diag(page);
+  expectHeads(settled);
+  const { minX, minY, maxY } = settled.camera.roomBounds;
+  expect(Math.min(minX, minY), 'AP-11 방이 화면 안').toBeGreaterThanOrEqual(0);
+  expect(maxY, 'AP-11 방이 화면 안').toBeLessThanOrEqual(720);
+}
+
+function expectCalm(d: Diag): void {
+  for (const c of d.art.characters) expect(['idle', 'walk'], 'AP-11 result를 떠난 뒤 mood').toContain(c.mood);
+  expect(d.art.fx.active, 'AP-13 result를 떠난 뒤 연출이 비워짐').toBe(0);
+}
+
 test.setTimeout(300_000);
 
 test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
-  });
-  page.on('pageerror', (e) => errors.push(e.message));
+  const errors = collectErrors(page);
+  await recordRuns(page);
   await page.addInitScript(() => {
     const state = { connected: false, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
     (window as unknown as { __mockPad: typeof state }).__mockPad = state;
@@ -79,10 +92,10 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
     });
   });
 
-  await page.goto('/');
-  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.frame ?? 0) > 10 && window.__THREE_GAME_DIAGNOSTICS__?.simReady === true);
+  await openGame(page);
   await expect(page.locator('#screen-title')).toBeVisible();
   for (const text of ['혼자 하기', '둘이 하기', 'P1 키보드', 'P2 키보드', '패드']) await expect(page.locator('#screen-title')).toContainText(text);
+  await expectContrast(page, '.controls td', 4.5);
   await shot(page, '01-title');
 
   await page.keyboard.press('Digit2');
@@ -100,6 +113,9 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   await page.waitForTimeout(600);
   expect((await diag(page)).buildTimeLeft).toBeLessThan(t0);
   await expect(page.locator('#hud-build .player-card')).toHaveCount(2);
+  expect((await diag(page)).art.props, 'AP-12 첫 목표 build').toEqual(FRESH_PROPS);
+  await expectContrast(page, '.timer-box strong', 4.5);
+  await expectContrast(page, '.player-card .part', 4.5);
   await shot(page, '03-build');
 
   const before = await diag(page);
@@ -131,7 +147,7 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   const sel2 = await diag(page);
   expect(sel2.players[0].selectedPart).not.toBe(sel.players[0].selectedPart);
   expect(sel2.players[1].selectedPart).not.toBe(sel.players[1].selectedPart);
-  expect(sel2.players[1].rot).toBe((sel.players[1].rot + 23) % 24);
+  await expect.poll(async () => (await diag(page)).players[1].rot).toBe((sel.players[1].rot + 23) % 24);
   await page.keyboard.press('KeyQ');
   await page.keyboard.press('Period');
 
@@ -186,6 +202,8 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   await page.keyboard.down('Space');
   await waitPhase(page, 'action');
   await page.keyboard.up('Space');
+  await expect(page.locator('.banner')).toHaveClass(/visible/);
+  await expectContrast(page, '.banner', 3);
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.run?.tick ?? 0) > 90);
   await shot(page, '06-action');
   const first = await runAndWaitResult(page, null);
@@ -193,6 +211,19 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   expect(first.run?.stars ?? 0).toBeGreaterThanOrEqual(1);
   expect(first.run?.stages).toBe(first.run?.chain.length);
   expect(first.slowMoShown).toBe(true);
+  expect(first.art.characters[0], 'AP-11 굳은 P1').toMatchObject({ frozen: true, visible: false, mood: 'cheer' });
+  expect(first.art.characters[1].mood, 'AP-11 구경하던 P2').toBe('cheer');
+  expect(first.art.props.candle, 'AP-12 촛불').toBe('out');
+  expect(first.art.fx.confettiBursts, 'AP-13 색종이').toBeGreaterThanOrEqual(1);
+  expect(first.art.fx.dustPuffs, 'AP-13 먼지').toBeGreaterThanOrEqual(1);
+  const cheering = await sampleDiag(page, 1000, 50);
+  expect(Math.max(...cheering.map((s) => s.d.art.characters[1].lift)), 'AP-11 점프 높이').toBeGreaterThanOrEqual(0.15);
+  await expectResultView(page);
+  await expectContrast(page, '#screen-result .reason', 4.5);
+  await expectContrast(page, '.result-card h2', 3);
+  const okColor = await colorHex(page, '.result-card h2');
+  expect(okColor, 'AP-15 성공 제목 색').toBe(await cssColor(page, '--ok'));
+  expect((await diag(page)).art.fx.active, 'AP-13 07 촬영 때 색종이').toBeGreaterThan(0);
   await shot(page, '07-result-success');
 
   await page.keyboard.press('KeyF');
@@ -210,18 +241,26 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
 
   await page.keyboard.press('Space');
   await waitPhase(page, 'goal');
+  expectCalm(await diag(page));
   await page.keyboard.press('Enter');
   await waitPhase(page, 'build');
+  const secondBuild = await diag(page);
+  expectCalm(secondBuild);
+  expect(secondBuild.art.props, 'AP-12 둘째 목표 build').toEqual(FRESH_PROPS);
   await loadLayout(page, solution('wake_grandpa'));
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(1));
   const second = await runAndWaitResult(page, null);
   expect(second.run?.success).toBe(true);
   expect(second.run?.stages).toBe(second.run?.chain.length);
+  expect(second.art.props.grandpa, 'AP-12 할아버지').toBe('awake');
+  expect(second.art.characters.map((c) => c.mood), 'AP-11 둘 다 기뻐함').toEqual(['cheer', 'cheer']);
+  await closeup(page, `${ART}/cheer.png`, [0, 1], 800, 450);
 
   await page.keyboard.press('Enter');
   await waitPhase(page, 'goal');
   await page.keyboard.press('Space');
   await waitPhase(page, 'build');
+  expect((await diag(page)).art.props, 'AP-12 셋째 목표 build').toEqual(FRESH_PROPS);
   await page.keyboard.press('KeyF');
   await expect.poll(async () => (await diag(page)).placementCount).toBe(1);
   const fail = await runAndWaitResult(page, 'Enter');
@@ -229,28 +268,87 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   expect(fail.run?.breakPoint).toBeTruthy();
   await expect(page.locator('#screen-result .chip.broken')).toHaveCount(1);
   await expect(page.locator('.float-label.break')).toBeVisible();
+  for (const c of fail.art.characters) {
+    expect(c, 'AP-11 실패한 result').toMatchObject({ visible: true, mood: 'slump' });
+    expect(c.squash, 'AP-11 낮아진 몸').toBeLessThanOrEqual(0.92);
+  }
+  await expectResultView(page);
+  await expectContrast(page, '.result-card h2', 3);
+  const failColor = await colorHex(page, '.result-card h2');
+  expect(failColor, 'AP-15 실패 제목 색').toBe(await cssColor(page, '--danger'));
+  expect(failColor, 'AP-15 제목 색 구분').not.toBe(okColor);
   await shot(page, '10-result-fail');
+  await closeup(page, `${ART}/slump.png`, [0, 1], 800, 450);
   const placedBefore = fail.placementCount;
   await page.keyboard.press('Space');
   await waitPhase(page, 'repair');
   const repair = await diag(page);
   expect(repair.buildTimeLeft).toBeLessThanOrEqual(30);
   expect(repair.placementCount).toBe(placedBefore);
+  expectCalm(repair);
   await shot(page, '11-repair');
   await loadLayout(page, solution('tv_on'));
   const third = await runAndWaitResult(page, 'Space');
   expect(third.run?.success).toBe(true);
   expect(third.run?.stars ?? 0).toBeGreaterThanOrEqual(1);
+  expect(third.art.props.tv, 'AP-12 TV').toBe('on');
 
   await page.keyboard.press('Space');
   await waitPhase(page, 'summary');
   const summary = await diag(page);
   expect(summary.session.totalStars).toBeGreaterThanOrEqual(3);
   await expect(page.locator('#screen-summary tbody tr')).toHaveCount(3);
+  await expectContrast(page, '.summary-table td', 4.5);
   await shot(page, '09-summary');
 
   expect(summary.audio.place).toBeGreaterThanOrEqual(1);
   expect(summary.audio.success).toBeGreaterThanOrEqual(1);
   expect(summary.audio.fail).toBeGreaterThanOrEqual(1);
+
+  const log = await runLog(page);
+  const running = log.filter((s) => s.phase !== 'result' && s.tick > 20);
+  expect(running.length).toBeGreaterThan(30);
+  expect(new Set(running.flatMap((s) => s.moods)), 'AP-11 작동 중 구경 캐릭터').toEqual(new Set(['watch']));
+  const calls = Math.max(...log.filter((s) => s.tick > 20).map((s) => s.calls));
+  console.log(`ART_CALLS max=${calls} samples=${log.length} afterSuccess=${running.filter((s) => s.success).length}`);
+  expect(calls, 'AP-14 draw calls').toBeLessThanOrEqual(300);
+  expect(errors).toEqual([]);
+});
+
+test('AP-9·AP-10 캐릭터가 걷고, 멈추면 카메라를 보고, 깜빡이고, 얼굴 있는 자세로 굳는다', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openGame(page);
+  await enterBuild(page, 2);
+  const started = Date.now();
+  await page.keyboard.down('KeyD');
+  await page.keyboard.down('ArrowDown');
+  const samples = await sampleDiag(page, 1000, 50);
+  await page.keyboard.up('ArrowDown');
+  await page.keyboard.up('KeyD');
+  const walking = samples.filter((s) => s.t > 100).map((s) => ({ t: s.t, c: s.d.art.characters[0] }));
+  expect(new Set(walking.map((s) => s.c.mood)), 'AP-10 걷기').toEqual(new Set(['walk']));
+  const squash = walking.map((s) => s.c.squash);
+  expect(Math.max(...squash) - Math.min(...squash), 'AP-10 스쿼시').toBeGreaterThanOrEqual(0.06);
+  expect(Math.max(...walking.map((s) => s.c.lift)), 'AP-10 튀는 높이').toBeGreaterThanOrEqual(0.04);
+  expect(Math.min(...walking.filter((s) => s.t > 400).map((s) => s.c.faceMove)), 'AP-10 이동 방향').toBeGreaterThanOrEqual(0.9);
+
+  await page.waitForFunction(() => window.__THREE_GAME_DIAGNOSTICS__?.art.characters[0].mood === 'idle', undefined, { timeout: 500 });
+  const stopped = await diag(page);
+  await page.waitForTimeout(1500);
+  const rested = await diag(page);
+  expect(rested.art.characters[0].mood, 'AP-10 멈춤').toBe('idle');
+  expect(rested.art.characters[0].faceCamera, 'AP-10 카메라 보기').toBeGreaterThanOrEqual(0.7);
+  const spot = (d: Diag) => [d.players[0].ghost?.gx, d.players[0].ghost?.gz];
+  expect(spot(rested), 'AP-10 고스트는 그대로').toEqual(spot(stopped));
+  await closeup(page, `${ART}/faces.png`, [0, 1], 800, 450);
+
+  await page.waitForTimeout(Math.max(0, 8000 - (Date.now() - started)));
+  for (const c of (await diag(page)).art.characters) {
+    expect(c.visible).toBe(true);
+    expect(c.blinks, 'AP-10 깜빡임').toBeGreaterThanOrEqual(1);
+  }
+  await loadLayout(page, POSE_PAIR);
+  await expect.poll(async () => (await diag(page)).art.characters.map((c) => c.frozen)).toEqual([true, true]);
+  await closeup(page, `${ART}/poses.png`, [0, 1], 800, 450);
   expect(errors).toEqual([]);
 });

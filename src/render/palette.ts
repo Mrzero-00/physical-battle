@@ -10,7 +10,6 @@ export interface Tone {
 export const SCENE_COLORS = {
   background: '#dccbff',
   floor: '#ffca8d',
-  floorEdge: '#f2b06a',
   rug: '#ffd65a',
   rugRing: '#ffffff',
   wallBack: '#93d9fd',
@@ -75,8 +74,6 @@ export const PROP_COLORS = {
   tvFace: '#1f1440',
   tvButton: '#ff3b4e',
   tvButtonBase: '#ffffff',
-  stripe: '#ffffff',
-  coil: '#ffffff',
   tire: '#2b2540',
 } as const;
 
@@ -87,7 +84,6 @@ export const FACE_COLORS = {
   pupil: '#2b2540',
   shine: '#ffffff',
   cheek: '#ff8296',
-  mouth: '#2b2540',
   mouthInside: '#7a1f3d',
   belly: '#fff7ec',
   shoe: '#2b2540',

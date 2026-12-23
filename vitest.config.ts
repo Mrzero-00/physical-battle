@@ -1,4 +1,4 @@
-// vitest 설정 (시뮬레이션 단위 테스트, Node 환경)
+// vitest 설정 (시뮬레이션·렌더 단위 테스트, Node 환경)
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
