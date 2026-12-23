@@ -1,5 +1,6 @@
 // 클립 녹화기 (되는 영상 형식 고르기, 녹화 시작·끝·실패 확인, 파일 이름과 내려받기)
-export const GAME_NAME = '인간 장치';
+import { GAME_NAME } from '../brand';
+
 const VIDEO_BITS = 4_000_000;
 const AUDIO_BITS = 128_000;
 const WAIT_MS = 3000;

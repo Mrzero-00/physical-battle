@@ -1,4 +1,4 @@
-// 색 팔레트 (장면·가구·부품·캐릭터·상태·연출 색의 단일 출처)
+// 색 팔레트 (장면·가구·부품·캐릭터·상태·연출·클립 글자 색의 단일 출처)
 import type { FurnitureGroup } from '../sim/data/room';
 import type { PartKind } from '../sim/data/parts';
 
@@ -103,6 +103,19 @@ export const FX_COLORS = {
   confetti: ['#ff743d', '#14deca', '#ffd65a', '#6b3ff0', '#ff4fb0', '#86e03d', '#36a8ff', '#ffffff'],
   dust: '#fff3e2',
   breath: '#ffffff',
+} as const;
+
+export const CLIP_COLORS = {
+  plate: '#ffffff',
+  lift: 'rgba(43, 37, 64, 0.22)',
+  ink: '#2b2540',
+  muted: '#665c82',
+  ok: '#0b7d55',
+  danger: '#d81b43',
+  gold: '#ffc21f',
+  noStar: '#d9cdf2',
+  help: '#6b3ff0',
+  sleep: '#4a55b8',
 } as const;
 
 export const LIGHT_COLORS = {

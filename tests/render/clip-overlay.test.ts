@@ -1,0 +1,146 @@
+// CL-8 클립 화면 글자 테스트 (크기, 화면 안, 대비, 이름표 겹침, 카드 줄바꿈)
+import { describe, expect, test } from 'vitest';
+import { CLIP_CARD, CLIP_SIZE, layoutClip, type ClipView, type Plate } from '../../src/render/clipOverlay';
+import { CLIP_COLORS, PLAYER_COLORS } from '../../src/render/palette';
+import { REASON_TEXT } from '../../src/ui/Screens';
+
+const measure = (text: string, size: number) => [...text].reduce((sum, c) => sum + (/[가-힣★]/.test(c) ? 0.92 : c === ' ' ? 0.3 : 0.62), 0) * size;
+const RUN: ClipView = { goal: '할아버지 깨우기', stages: 12, heads: [], calls: [], grandpa: null, stuck: null, card: null };
+const CARD: ClipView = { ...RUN, card: { success: true, stars: 2, reason: REASON_TEXT.wind, help: 'P4의 박수가 살렸어요!' } };
+const NO_REACH = '연쇄가 목표까지 닿지 못했어요';
+
+const layout = (view: Partial<ClipView>, base = RUN) => layoutClip({ ...base, ...view }, measure);
+const texts = (plates: Plate[]) => plates.flatMap((p) => p.runs.map((r) => ({ text: r.text, size: r.size })));
+const overlap = (a: Plate, b: Plate) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function expectInside(plates: Plate[]) {
+  for (const p of plates) {
+    expect(p.x, p.runs[0]?.text).toBeGreaterThanOrEqual(0);
+    expect(p.y, p.runs[0]?.text).toBeGreaterThanOrEqual(0);
+    expect(p.x + p.width, p.runs[0]?.text).toBeLessThanOrEqual(CLIP_SIZE.width);
+    expect(p.y + p.height, p.runs[0]?.text).toBeLessThanOrEqual(CLIP_SIZE.height);
+    for (const r of p.runs) {
+      expect(r.x, r.text).toBeGreaterThanOrEqual(p.x);
+      expect(r.x + r.width, r.text).toBeLessThanOrEqual(p.x + p.width + 1e-6);
+      expect(r.y - r.size * 0.8, r.text).toBeGreaterThanOrEqual(p.y);
+      expect(r.y, r.text).toBeLessThanOrEqual(p.y + p.height);
+    }
+  }
+}
+
+describe('CL-8 작동 부분의 글자', () => {
+  const heads = [300, 340, 380, 420].map((x) => ({ x, y: 300 }));
+  const busy = { heads, calls: [{ player: 3, label: '박수' }, { player: 0, label: '입김' }], grandpa: { x: 900, y: 200, awake: false } };
+
+  test('정한 글자가 정한 크기로 모두 있다', () => {
+    expect(texts(layout(busy)).sort((a, b) => a.text.localeCompare(b.text))).toEqual(
+      [
+        { text: '목표: 할아버지 깨우기', size: 48 },
+        { text: '연쇄', size: 44 },
+        { text: '12', size: 72 },
+        { text: '단계', size: 44 },
+        ...[1, 2, 3, 4].map((n) => ({ text: `P${n}`, size: 36 })),
+        { text: 'P1 입김!', size: 64 },
+        { text: 'P4 박수!', size: 64 },
+        { text: 'Zzz', size: 44 },
+        { text: '인간 장치', size: 44 },
+      ].sort((a, b) => a.text.localeCompare(b.text)),
+    );
+    expect(texts(layout({ grandpa: { x: 900, y: 200, awake: true } }))).toContainEqual({ text: '!', size: 44 });
+  });
+
+  test('나란히 서도 이름표끼리 겹치지 않고, 뒤 번호가 위로 간다', () => {
+    const tags = layout({ heads }).filter((p) => /^P\d$/.test(p.runs[0].text));
+    expect(tags.map((t) => t.runs[0].text)).toEqual(['P1', 'P2', 'P3', 'P4']);
+    tags.forEach((a, i) => tags.slice(i + 1).forEach((b) => expect(overlap(a, b), `${a.runs[0].text} ${b.runs[0].text}`).toBe(false)));
+    expect(tags[1].y).toBeLessThan(tags[0].y);
+    const apart = layout({ heads: [100, 300, 500, 700].map((x) => ({ x, y: 300 })) }).filter((p) => /^P\d$/.test(p.runs[0].text));
+    expect(new Set(apart.map((t) => t.y)).size, '떨어져 있으면 같은 높이').toBe(1);
+    const high = layout({ heads: heads.map(({ x }, i) => ({ x, y: i === 0 ? 60 : 20 })) }).filter((p) => /^P\d$/.test(p.runs[0].text));
+    expect(high).toHaveLength(4);
+    expectInside(high);
+    high.forEach((a, i) => high.slice(i + 1).forEach((b) => expect(overlap(a, b), `맨 위에서 ${a.runs[0].text} ${b.runs[0].text}`).toBe(false)));
+  });
+
+  test('화면 밖 사람의 이름표는 빼고, 가장자리에서는 안으로 밀어 넣는다', () => {
+    const shown = layout({ heads: [{ x: -5, y: 300 }, { x: 640, y: 725 }, { x: 2, y: 3 }, { x: 1279, y: 700 }] });
+    expect(texts(shown).filter((t) => /^P\d$/.test(t.text)).map((t) => t.text)).toEqual(['P3', 'P4']);
+    expectInside(shown);
+  });
+
+  test('개입 문구는 아래 가운데에 번호 순서로 쌓이고, 테두리가 그 사람의 색이다', () => {
+    const calls = layout({ calls: [3, 1, 0, 2].map((player) => ({ player, label: '박수' })) }).filter((p) => p.runs[0].size === 64);
+    expect(calls.map((c) => c.runs[0].text)).toEqual(['P1 박수!', 'P2 박수!', 'P3 박수!', 'P4 박수!']);
+    expect(calls.map((c) => c.border)).toEqual([...PLAYER_COLORS]);
+    calls.forEach((c, i) => {
+      expect(c.x + c.width / 2).toBeCloseTo(CLIP_SIZE.width / 2, 6);
+      if (i > 0) expect(c.y).toBeGreaterThanOrEqual(calls[i - 1].y + calls[i - 1].height);
+    });
+  });
+
+  test('모든 판이 화면 안에 있고, 목표·단계·개입·게임 이름 판끼리 겹치지 않는다', () => {
+    const plates = layout(busy);
+    expectInside(plates);
+    const fixed = plates.filter((p) => !/^(P\d|Zzz)$/.test(p.runs[0].text));
+    expect(fixed).toHaveLength(5);
+    fixed.forEach((a, i) => fixed.slice(i + 1).forEach((b) => expect(overlap(a, b), `${a.runs[0].text} ${b.runs[0].text}`).toBe(false)));
+  });
+});
+
+describe('CL-8 마무리 카드', () => {
+  test('제목, 별, 이유, 도움 한 줄, 단계, 게임 이름이 정한 크기로 카드 안에 있다', () => {
+    const plates = layout({}, CARD);
+    expect(plates).toHaveLength(1);
+    expect(plates[0]).toMatchObject(CLIP_CARD);
+    expectInside(plates);
+    const all = texts(plates);
+    expect(all).toContainEqual({ text: '성공!', size: 104 });
+    expect(all.filter((t) => t.text === '★')).toEqual(Array.from({ length: 3 }, () => ({ text: '★', size: 88 })));
+    expect(all.filter((t) => t.size === 44).map((t) => t.text).join(' ')).toBe(`${REASON_TEXT.wind} 연쇄 12단계`);
+    expect(all.filter((t) => t.size === 48).map((t) => t.text).join(' ')).toBe('P4의 박수가 살렸어요!');
+    expect(all.at(-1)).toEqual({ text: '인간 장치', size: 56 });
+  });
+
+  test('별은 받은 수만큼 채운다', () => {
+    const filled = (stars: number) => layout({ card: { success: stars > 0, stars, reason: '', help: '' } })[0].runs.filter((r) => r.text === '★').map((r) => r.color === CLIP_COLORS.gold);
+    expect([0, 1, 2, 3].map(filled)).toEqual([[false, false, false], [true, false, false], [true, true, false], [true, true, true]]);
+  });
+
+  test('가장 긴 문구도 줄을 바꿔 카드 안에 들어가고 줄끼리 겹치지 않는다', () => {
+    for (const reason of [...Object.values(REASON_TEXT), NO_REACH]) {
+      const plates = layout({ card: { success: false, stars: 0, reason, help: '가만히 뒀으면 성공이었어요!' } });
+      expectInside(plates);
+      const rows = [...new Map(plates[0].runs.map((r) => [r.y, r])).values()].sort((a, b) => a.y - b.y);
+      rows.slice(1).forEach((r, i) => expect(r.y - rows[i].y, `${rows[i].text} / ${r.text}`).toBeGreaterThanOrEqual(r.size));
+    }
+  });
+
+  test('실패한 마무리에는 끊긴 자리에 문구가 있고 카드에 가리지 않는다', () => {
+    const plates = layout({ stuck: { x: 630, y: 300 }, card: { success: false, stars: 0, reason: NO_REACH, help: '' } });
+    const stuck = plates.find((p) => p.runs[0].text === '여기서 끊겼어요');
+    expect(stuck?.runs[0].size).toBe(44);
+    expect((stuck?.x ?? 0) + (stuck?.width ?? 0)).toBeLessThanOrEqual(CLIP_CARD.x);
+    expectInside(plates);
+  });
+});
+
+test('CL-8 별을 뺀 모든 글자의 대비가 4.5 이상이다', () => {
+  const views = [
+    layout({ heads: [{ x: 300, y: 300 }], calls: [{ player: 0, label: '점프' }], grandpa: { x: 900, y: 200, awake: false } }),
+    layout({ grandpa: { x: 900, y: 200, awake: true } }),
+    layout({}, CARD),
+    layout({ stuck: { x: 300, y: 300 }, card: { success: false, stars: 0, reason: NO_REACH, help: '가만히 뒀으면 성공이었어요!' } }),
+  ];
+  for (const p of views.flat()) for (const r of p.runs) if (r.text !== '★') expect(contrast(r.color, p.fill), r.text).toBeGreaterThanOrEqual(4.5);
+});
