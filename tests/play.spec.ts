@@ -844,10 +844,14 @@ test('IV-3·IV-10·IV-11 네 명이 작동 중에 걷고 개입하고, 리플레
   await Promise.all([walkPad(page, 0, 1, [[-1.7, -1.2], [-0.55, -1.8]]), walkPad(page, 3, 2, [[1.7, 1], [1.7, -1.3], [0.55, -1.5]]), walkPad(page, 2, 3, [[-1.6, 2.6]])]);
   const ready = await diag(page);
   expect(ready.players.map((p) => p.nudge), 'IV-11 곁에 선 두 사람').toEqual(['far', 'ok', 'ok', 'far']);
+  const arrows = (d: Diag) => d.players.map((p) => p.aim !== null);
+  expect(arrows(ready), '조준 화살표는 쓸 수 있는 사람만').toEqual([false, true, true, false]);
   await expect(page.locator('.helper.near')).toHaveCount(2);
   for (const selector of ['.helper.near b', '.helper.near span', '.helper.near kbd']) await expectContrast(page, selector, 4.5);
   await tapPad(page, 0, 'x');
   await setPad(page, 3, { connected: false });
+  await waitFrames(page, 2);
+  expect(arrows(await diag(page)), '연결이 끊기면 화살표도 없음').toEqual([false, true, false, false]);
   await setPad(page, 1, { connected: true });
   await tapPad(page, 1, 'a');
   const taken = await diag(page);
@@ -931,7 +935,11 @@ test('IV-12·IV-13 마지막 기회를 그만두고, 모두 굳으면 건너뛰�
   await expect.poll(gauge, { intervals: [30] }).toBeGreaterThan(10);
   await setPad(page, 0, { connected: false });
   await expect.poll(gauge, { message: 'IV-12 누르던 패드가 끊기면 게이지가 비워짐', intervals: [30] }).toBe(0);
-  await setPad(page, 0, { connected: true });
+  const stop = page.locator('.last-chance small');
+  await expect(stop).toHaveText('그만하기 SpaceStart 길게');
+  for (const i of [1, 2]) await setPad(page, i, { connected: false });
+  await expect(stop, '그만하기는 연결된 기기의 키만').toHaveText('그만하기 Space 길게');
+  for (const i of [0, 1, 2]) await setPad(page, i, { connected: true });
   const waiting = await diag(page);
   expect(waiting.run?.tick, 'IV-12 창 동안 멈춘 틱').toBe(opened.run?.tick);
   expect(waiting.run?.lastChance ?? 0).toBeLessThan(opened.run?.lastChance ?? 0);

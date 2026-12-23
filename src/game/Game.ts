@@ -566,7 +566,7 @@ export class Game {
       nudges: sim.nudges,
       banner: this.bannerTime > 0 && this.phase === 'action',
       helpers: this.helperViews(sim),
-      lastChance: still ? { seconds: this.lastSeconds, gauge: this.holdGauge() } : null,
+      lastChance: still ? { seconds: this.lastSeconds, gauge: this.holdGauge(), stop: keyNames(rosterDevices(this.roster).filter(this.isConnected), 'run') } : null,
     });
     if (sim.finished) this.finishRun(this.phase === 'replay');
   }
@@ -646,6 +646,11 @@ export class Game {
     return { result: sim.checkNudge(player, 'puff', xMm, zMm, rot), rot };
   }
 
+  private arrowRot(player: number): number | null {
+    const aim = this.aims[player];
+    return aim?.result === 'ok' && slotConnected(this.roster[player], this.isConnected) ? aim.rot : null;
+  }
+
   private helperViews(sim: RunSim): HelperView[] {
     if (this.phase !== 'action' || sim.successTick !== null) return [];
     return this.roster.map(({ devices }, i) => {
@@ -718,6 +723,7 @@ export class Game {
     const title = this.phase === 'title';
     const views: CharacterView[] = this.characters.map((c, i) => {
       const spot = title ? TITLE_SPOTS[i] : c;
+      const arrow = this.arrowRot(i);
       return {
         x: spot.x,
         z: spot.z,
@@ -725,7 +731,7 @@ export class Game {
         visible: title || (this.session !== null && i < this.mode && this.phase !== 'summary'),
         frozen: !title && Boolean(this.build.players[i]?.pose),
         interacted: building && this.touched[i],
-        aim: this.aims[i]?.result === 'ok' ? (this.aims[i].rot * Math.PI) / 12 : null,
+        aim: arrow === null ? null : (arrow * Math.PI) / 12,
         mood: this.moodOf(i),
       };
     });
@@ -802,7 +808,7 @@ export class Game {
         selectedPart: p.kind,
         rot: p.rot,
         nudge: this.aims[i]?.result ?? null,
-        aim: this.aims[i]?.rot ?? null,
+        aim: this.arrowRot(i),
         ghost: p.ghost ? { gx: p.ghost.gx, gz: p.ghost.gz, yMm: p.ghost.yMm, valid: p.ghost.valid, state: p.ghost.state, reason: p.ghost.reason } : null,
       })),
       placementCount: this.build.layout.placements.length,

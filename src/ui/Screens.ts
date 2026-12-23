@@ -47,7 +47,7 @@ export interface ActionView {
   nudges: NudgeRecord[];
   banner: boolean;
   helpers: HelperView[];
-  lastChance: { seconds: number; gauge: number } | null;
+  lastChance: { seconds: number; gauge: number; stop: string[] } | null;
 }
 
 export interface ResultView {
@@ -344,7 +344,7 @@ export class Screens {
     this.ref('action', 'a-last').hidden = !last;
     if (!last) return;
     this.setText(this.ref('action', 'a-seconds'), 'a-seconds', String(last.seconds));
-    this.setHtml(this.ref('action', 'a-stop'), 'a-stop', `그만하기 ${this.caps('run')} 길게`);
+    this.setHtml(this.ref('action', 'a-stop'), 'a-stop', `그만하기 ${keyCaps(last.stop)} 길게`);
     this.ref('action', 'a-gauge').style.width = `${Math.round(Math.min(1, last.gauge) * 100)}%`;
   }
 
