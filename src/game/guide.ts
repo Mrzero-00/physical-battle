@@ -38,11 +38,11 @@ interface Progress {
   puffLeft: number;
 }
 
-export const WALK_METERS = 1;
-export const STEP_SECONDS = 6;
-export const EXTRA_PIECES = 2;
-export const RUN_SECONDS = 60;
-export const PUFF_SECONDS = 0.5;
+const WALK_METERS = 1;
+const STEP_SECONDS = 6;
+const EXTRA_PIECES = 2;
+const RUN_SECONDS = 60;
+const PUFF_SECONDS = 0.5;
 
 const HINTS: Record<GuideStep, { text: string; key: KeyAction | null }> = {
   walk: { text: '걷기', key: 'move' },

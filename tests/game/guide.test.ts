@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { BuildState } from '../../src/game/build';
 import { spawnCharacter } from '../../src/game/characters';
-import { EXTRA_PIECES, Guide, PUFF_SECONDS, RUN_SECONDS, STEP_SECONDS, type GuideScene, type GuideStep, type Seat } from '../../src/game/guide';
+import { Guide, type GuideScene, type GuideStep, type Seat } from '../../src/game/guide';
 import type { Phase } from '../../src/game/Game';
 import { lastUsed } from '../../src/game/party';
 import { DEVICE_ORDER, type DeviceId } from '../../src/input/devices';
@@ -45,7 +45,7 @@ describe('GD-2 빌드 안내의 순서', () => {
       guide.did(0, now);
     }
     expect(step(guide)).toBeNull();
-    expect(step(guide, solo({}, { pieces: 1 + EXTRA_PIECES }))).toBe('run');
+    expect(step(guide, solo({}, { pieces: 3 }))).toBe('run');
   });
 
   test('어떤 순서로 해도 이미 한 단계는 다시 나오지 않는다', () => {
@@ -80,7 +80,7 @@ describe('GD-2 빌드 안내의 순서', () => {
 
   test('바꾸기·돌리기·몸 굳히기는 보이는 동안만 6초를 세고 넘어간다', () => {
     const guide = after('walk');
-    expect(step(guide, SCENE, STEP_SECONDS)).toBe('place');
+    expect(step(guide, SCENE, 6)).toBe('place');
     guide.did(0, 'place');
     for (const [now, next] of [['cycle', 'rotate'], ['rotate', 'freeze'], ['freeze', null]] as const) {
       expect(step(guide, SCENE, 5.9)).toBe(now);
@@ -90,7 +90,7 @@ describe('GD-2 빌드 안내의 순서', () => {
   });
 
   test('작동은 인원 + 2개부터, 또는 60초 남았을 때부터 나오고 줄어도 남는다', () => {
-    for (const players of [1, 4]) {
+    for (const [players, enough] of [[1, 3], [2, 4], [4, 6]]) {
       const scene = (pieces: number, secondsLeft = 150): GuideScene => ({ ...SCENE, pieces, secondsLeft, seats: Array.from({ length: players }, () => SEAT) });
       const ready = () => {
         const guide = new Guide(players);
@@ -100,12 +100,12 @@ describe('GD-2 빌드 안내의 순서', () => {
       const all = (hint: GuideStep | null) => Array.from({ length: players }, () => hint);
       const steps = (guide: Guide, now: GuideScene) => guide.update(FRAME, now).map((h) => h?.step ?? null);
       const byPieces = ready();
-      expect(steps(byPieces, scene(players + EXTRA_PIECES - 1))).toEqual(all(null));
-      expect(steps(byPieces, scene(players + EXTRA_PIECES))).toEqual(all('run'));
+      expect(steps(byPieces, scene(enough - 1))).toEqual(all(null));
+      expect(steps(byPieces, scene(enough))).toEqual(all('run'));
       expect(steps(byPieces, scene(0))).toEqual(all('run'));
       const byTime = ready();
       expect(steps(byTime, scene(0, 61))).toEqual(all(null));
-      expect(steps(byTime, scene(0, RUN_SECONDS))).toEqual(all('run'));
+      expect(steps(byTime, scene(0, 60))).toEqual(all('run'));
     }
   });
 
@@ -138,7 +138,7 @@ describe('GD-2 상황별 규칙', () => {
     expect(look(guide, out)).toMatchObject({ step: 'cycle', text: '부품 바꾸기' });
     expect(step(guide)).toBe('place');
     const passed = after('walk', 'place', 'rotate', 'freeze');
-    step(passed, SCENE, STEP_SECONDS);
+    step(passed, SCENE, 6);
     expect(step(passed)).toBeNull();
     expect(step(passed, out, 100)).toBe('cycle');
     expect(step(passed, out)).toBe('cycle');
@@ -213,7 +213,7 @@ describe('GD-6 첫 작동', () => {
   test('스쳐 지나가도 0.5초는 남고, 더는 못 쓰면 바로 사라진다', () => {
     const guide = new Guide(1);
     expect(step(guide, run('ok'))).toBe('puff');
-    expect(step(guide, run('miss'), PUFF_SECONDS - 0.01)).toBe('puff');
+    expect(step(guide, run('miss'), 0.49)).toBe('puff');
     expect(step(guide, run('far'), 0.02)).toBeNull();
     for (const over of ['used', 'frozen', 'closed', null] as const) {
       expect(step(guide, run('ok'))).toBe('puff');

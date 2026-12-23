@@ -68,6 +68,11 @@ describe('GD-8 겹치지 않기', () => {
     expect([first?.y, second?.y]).toEqual([18, 18 + TAG.height + TAG_GAP]);
   });
 
+  test('왼쪽과 오른쪽 끝에서도 화면 안에 둔다', () => {
+    const [left, right] = stackTags([above([20, 300], TAG), above([1270, 300], TAG)], HD);
+    expect([left?.x, right?.x]).toEqual([8, 1280 - 8 - TAG.width]);
+  });
+
   test('아주 낮은 창에서도 계산이 끝난다', () => {
     for (const height of [60, 100, 150, 200]) {
       const boxes = stackTags(Array.from({ length: 4 }, () => above([640, 40], TAG)), { width: 1280, height }, [TIMER]);
