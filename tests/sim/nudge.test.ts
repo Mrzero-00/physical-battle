@@ -268,6 +268,52 @@ describe('IV-4 시뮬레이션에서 쓰기', () => {
     jumping.dispose();
   });
 
+  test('켜진 적 있는 선풍기는 입김 쪽으로 45°까지 돌고 6초 동안 다시 돌며, 켜지지 않은 선풍기에는 통하지 않는다', async () => {
+    const R = await rapier();
+    const alone = layoutOf([{ kind: 'fan', gx: 0, gz: 8, yMm: 0, rot: 0 }]);
+    const layout = layoutOf([
+      { kind: 'fan', gx: 0, gz: 8, yMm: 0, rot: 0 },
+      { kind: 'ping_pong_ball', gx: 8, gz: 4, yMm: 0, rot: 0 },
+    ]);
+    const roll = (z: number) => withStarter('candle_out', { kind: 'bowling_ball', position: vec(-1.5, 0, z), rot: 0, velocity: vec(1.5, 0, 0) });
+    const wind = (sim: RunSim) => sim.isRunning(part(sim, 1));
+    const off = scene(R, roll(3.2), alone);
+    for (let i = 0; i < 90; i++) off.step();
+    expect([part(off, 1).active, off.checkNudge(0, 'puff', -400, 2000, 0)], '켜지지 않은 선풍기').toEqual([false, 'miss']);
+    off.dispose();
+    for (const [rot, turned] of [[1, 1], [2, 2], [5, 3], [20, 21]] as const) {
+      const sim = scene(R, roll(2), layout);
+      while (!part(sim, 1).active) sim.step();
+      for (let i = 0; i < 400; i++) sim.step();
+      const fan = part(sim, 1);
+      expect(wind(sim), '6초가 지나 멈춤').toBe(false);
+      const a = (rot * Math.PI) / 12;
+      const [xMm, zMm] = [Math.round((0.15 - Math.cos(a) * 1.0) * 1000), Math.round((2 + Math.sin(a) * 1.0) * 1000)];
+      expect(sim.nudge(0, 'puff', xMm, zMm, rot), `입김 ${rot}`).toBe('ok');
+      const events = applyNow(sim);
+      expect(events.map((e) => e.type)).toEqual(['nudge', 'device']);
+      const t = (turned * Math.PI) / 12;
+      const { body } = fan.bodies[0];
+      near(rotateByQuat(vec(1, 0, 0), body.rotation()), vec(Math.cos(t), 0, -Math.sin(t)), `입김 ${rot} 뒤의 방향`, 5);
+      near(body.translation(), vec(Math.cos(t) * 0.15, 0, 2 - Math.sin(t) * 0.15), '제자리에서 돎', 5);
+      const from = sim.tick;
+      while (wind(sim)) sim.step();
+      expect(sim.tick - from, '다시 도는 시간').toBe(361);
+      sim.dispose();
+    }
+    const toward = scene(R, roll(2), layout);
+    while (!part(toward, 1).active) toward.step();
+    for (let i = 0; i < 400; i++) toward.step();
+    const ball = part(toward, 2);
+    const from = toward.entityPosition(ball);
+    expect(from.x, '돌리기 전에는 바람이 비껴감').toBeCloseTo(2, 2);
+    expect(toward.aimPuff(-700, 2400, 1), '조준도 선풍기를 향함').toBe(2);
+    expect(toward.nudge(0, 'puff', -700, 2400, 2)).toBe('ok');
+    for (let i = 0; i < 120; i++) toward.step();
+    expect(toward.entityPosition(ball).x - from.x, '돌린 쪽의 탁구공이 바람에 밀림').toBeGreaterThan(0.3);
+    toward.dispose();
+  });
+
   test('같은 틱에 쓰면 부른 순서와 상관없이 번호 순서로 모두 적용된다', async () => {
     const R = await rapier();
     const layout = layoutOf([{ kind: 'toy_car', gx: 2, gz: 8, yMm: 0, rot: 0 }]);

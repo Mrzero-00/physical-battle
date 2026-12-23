@@ -1,11 +1,11 @@
 // 작동 단계 물리 시뮬레이션 (결정론 스텝·장치·원인 기반 연쇄 추적·개입·판정·별·해시)
 import type { Collider, ColliderDesc, RigidBody, World } from '@dimforge/rapier3d-deterministic-compat';
 import type { GoalDef, GoalId, TargetProp } from './data/goals';
-import { LAUNCH, MOTOR, PARTS, POSES, SQUEAK_COOLDOWN, WIND, type Behavior, type BodyDef, type ShapeDef, type SolidDef } from './data/parts';
+import { LAUNCH, MOTOR, PARTS, POSES, RUN_SECONDS, SQUEAK_COOLDOWN, WIND, type Behavior, type BodyDef, type ShapeDef, type SolidDef } from './data/parts';
 import { FURNITURE, NOISE_RADIUS, PROPS, ROOM, type Box3 } from './data/room';
 import { fnv1a, quantize } from './hash';
 import { canonicalPlacements, gridPosition, type Layout } from './layout';
-import { add, dot, length, mulQuat, rollQuat, rotateByQuat, rotateYaw, scale, vec, yawQuat, type Quat, type Vec3 } from './math';
+import { add, dot, length, mulQuat, normRot, rollQuat, rotateByQuat, rotateYaw, scale, vec, yawQuat, type Quat, type Vec3 } from './math';
 import {
   LAST_CHANCE_TICKS,
   NEAR_CHAIN,
@@ -64,7 +64,7 @@ export interface SimEntity {
   trackable: boolean;
   hasDynamic: boolean;
   active: boolean;
-  activatedTick: number;
+  startedTick: number;
   touchedTick: number;
   touchedBy: number;
   partId: number | null;
@@ -279,13 +279,19 @@ export class RunSim {
   }
 
   aimPuff(xMm: number, zMm: number, facing: number): number {
-    return aimPuff(this.movable().map((d) => toVec(d.body.translation())), xMm, zMm, facing);
+    const fans = this.entities.filter((e) => e.behavior === 'blower' && e.active).map((e) => e.bodies[0].body);
+    return aimPuff([...this.movable().map((d) => d.body), ...fans].map((b) => toVec(b.translation())), xMm, zMm, facing);
   }
 
   targetInReach(kind: NudgeKind, xMm: number, zMm: number, rot: number): Vec3 | null {
     const e = this.entities.find((x) => x.key === this.goal.target);
     const position = e && this.entityPosition(e);
     return position && inReach({ player: 0, kind, xMm, zMm, rot }, position) ? position : null;
+  }
+
+  isRunning(e: SimEntity): boolean {
+    const seconds = e.behavior && RUN_SECONDS[e.behavior];
+    return Boolean(seconds && e.deviceOn && this.tick - e.startedTick <= seconds * TICK_RATE);
   }
 
   endLastChance(): void {
@@ -302,6 +308,10 @@ export class RunSim {
 
   private nudgeHits(n: Nudge): DynamicRef[] {
     return n.kind === 'clap' ? [] : this.movable().filter((d) => inReach(n, d.body.translation()));
+  }
+
+  private fansHit(n: Nudge): SimEntity[] {
+    return n.kind === 'puff' ? this.entities.filter((e) => e.behavior === 'blower' && e.active && inReach(n, e.bodies[0].body.translation())) : [];
   }
 
   private nearestInChain(n: Nudge): number | null {
@@ -324,7 +334,7 @@ export class RunSim {
     if (this.isFrozen(n.player)) return 'frozen';
     if (this.nudges.some((done) => done.player === n.player)) return 'used';
     if (this.nearestInChain(n) === null) return 'far';
-    return this.nudgeHits(n).length > 0 ? 'ok' : 'miss';
+    return this.nudgeHits(n).length + this.fansHit(n).length > 0 ? 'ok' : 'miss';
   }
 
   private isFrozen(player: number): boolean {
@@ -348,11 +358,24 @@ export class RunSim {
     events.push({ type: 'nudge', nudge: { ...n } });
     for (const d of this.nudgeHits(n)) {
       const e = this.entities[d.entity];
-      if (n.kind === 'puff' && this.isRunning(e, 'motor', MOTOR.seconds)) this.turn(d, n.rot);
+      if (n.kind === 'puff' && e.behavior === 'motor' && this.isRunning(e)) this.turn(d, n.rot);
       else this.push(d, kick(n, d.body.translation(), d.mass));
       if (e.active && e.behavior === 'squeaker' && this.tick - e.lastSqueak > SQUEAK_COOLDOWN) this.squeak(e, events);
       this.touch(d.entity, cause);
     }
+    for (const fan of this.fansHit(n)) this.spin(fan, n.rot, events);
+  }
+
+  private spin(fan: SimEntity, rot: number, events: SimEvent[]): void {
+    fan.rot = normRot(fan.rot + carTurn(rotateYaw(vec(1, 0, 0), fan.rot), rot));
+    fan.startedTick = this.tick;
+    for (const { body, def } of fan.bodies) {
+      if (!def) continue;
+      const pose = bodyPose(def, fan.origin, fan.rot);
+      body.setTranslation(pose.position, true);
+      body.setRotation(pose.rotation, true);
+    }
+    events.push({ type: 'device', entity: fan.index, behavior: 'blower' });
   }
 
   private push(d: DynamicRef, dv: Vec3): void {
@@ -368,9 +391,6 @@ export class RunSim {
     car.prev = rotateYaw(car.prev, step);
   }
 
-  private isRunning(e: SimEntity, behavior: Behavior, seconds: number): boolean {
-    return e.behavior === behavior && e.deviceOn && this.tick - Math.max(0, e.activatedTick) <= seconds * TICK_RATE;
-  }
 
   private newEntity(fields: Partial<SimEntity> & Pick<SimEntity, 'role' | 'key' | 'kind' | 'label'>): SimEntity {
     const entity: SimEntity = {
@@ -385,7 +405,7 @@ export class RunSim {
       trackable: false,
       hasDynamic: false,
       active: false,
-      activatedTick: -1,
+      startedTick: -1,
       touchedTick: -1,
       touchedBy: -1,
       partId: null,
@@ -533,7 +553,7 @@ export class RunSim {
       rot: s.rot,
       behavior: def.behavior,
       active: true,
-      activatedTick: 0,
+      startedTick: 0,
     });
     const bodies = this.addSolid(e, def, s.position, s.rot);
     if (s.velocity) for (const b of bodies) if (b.isDynamic()) b.setLinvel(s.velocity, true);
@@ -587,8 +607,9 @@ export class RunSim {
 
   private applyDevices(events: SimEvent[]): void {
     for (const e of this.entities) {
-      if (this.isRunning(e, 'blower', WIND.seconds)) this.blow(e, events);
-      else if (this.isRunning(e, 'motor', MOTOR.seconds)) this.drive(e);
+      if (!this.isRunning(e)) continue;
+      if (e.behavior === 'blower') this.blow(e, events);
+      else this.drive(e);
     }
   }
 
@@ -752,7 +773,7 @@ export class RunSim {
 
   private activate(e: SimEntity, cause: number | null, events: SimEvent[]): void {
     e.active = true;
-    e.activatedTick = this.tick;
+    e.startedTick = this.tick;
     this.lastActivation = this.tick;
     this.chain.push({ order: this.chain.length, tick: this.tick, entity: e.index, key: e.key, label: e.label, icon: e.icon, cause });
     events.push({ type: 'activate', entity: e.index, cause });

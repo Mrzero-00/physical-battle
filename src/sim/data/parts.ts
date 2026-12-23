@@ -90,6 +90,7 @@ export const WIND = {
 export const LAUNCH = { forward: 2.0, up: 6.5, cooldownTicks: 30 };
 export const MOTOR = { speed: 1.6, seconds: 4 };
 export const SQUEAK_COOLDOWN = 30;
+export const RUN_SECONDS: Partial<Record<Behavior, number>> = { blower: WIND.seconds, motor: MOTOR.seconds };
 
 const COS15 = cosStep(2);
 const SIN15 = sinStep(2);
