@@ -1,24 +1,24 @@
-# M1 진행 상황 (2026-12-23, 루프 run 20261223021932-d1bd4d, 반복 1 진행 중)
+# M1 진행 상황
 
-## 완료
-- 명세 승인안: `docs/specs/m1-prototype.md`
-- 시뮬레이션 코어 (`src/sim/`): 결정론 Rapier 로더, 15° 상수 회전표(`YAW_QUATS`), 해시, 배치 검증(정규 순서·높이 제한·validateLayout), 실행기 `run.ts`(장치, 원인 기반 연쇄, 판정 이유, 별, 끊긴 지점)
-- 데이터 (`src/sim/data/`): 부품 11종, 포즈 2종, 가구 6그룹, 목표 3개
-- 의존성: rapier3d-deterministic-compat 0.21.0, vitest 5.1.2 (rapier 버전은 아직 `^` → AC-1에 따라 고정 필요)
+- 상태: **완료** (루프 run 20261223021932-d1bd4d, 2회 반복 후 DONE)
+- 명세: `docs/specs/m1-prototype.md` (AC-1~28 충족, 독립 검수 ax-verifier)
+- 하네스: build, visual, sim(29개), play 모두 통과
 
-## 검증된 해법 (시뮬레이션으로 성공 확인)
-| 목표 | 배치 (x, z, rot) | 결과 |
-|---|---|---|
-| candle_out | fan(2.5,-2,r4) 또는 fan(2.25,-2.25,r3) | ★1 wind ~7초 |
-| candle_out | domino_set(-2.25,-2,r0) + domino_set(-0.5,-2,r0) + pillar 몸 P1(0.75,-2,r0) + fan(2.25,-2,r3) | ★3 wind 4단계 4.5초 |
-| wake_grandpa | spring_pad(-0.25,0.75~1.0,r0) | ★1~2 (자동차가 날아가 착지) |
-| tv_on | plank(-3.75,2.75,r23) 등 | ★1 button ~4초 |
+## 검수에서 고친 것
+- 1차: 개요 카메라에서 뒷벽 모서리가 잘림 → 방 모서리를 투영해 카메라 범위 계산
+- 1차: 같은 프레임에 두 플레이어가 같은 곳에 놓을 때 P2가 P1 부품을 집음 → 고스트를 먼저 계산하고, 놓을 때 상태·높이를 재검증
+- 1차: 1인 모드에서 P2 키가 동작함 → 현재 모드의 플레이어 입력만 받음
+- 2차 후(비차단): 같은 프레임에 쌓기와 집기가 겹치면 책이 떠 있음 → 집기도 대상 재검증. 1인 모드에서 P2 키 안내 숨김
 
-## 남은 일
-1. candle_out에 바람이 아닌 해법(tilt/flame) 찾기. 스프링 발사안은 실패. 공이 z=-2.0 줄을 따라 +x로 굴러감
-2. wake_grandpa 두 번째 해법(plank r21 + 오리, 대각선 경로) 확인, judge 시나리오(touch·impact·squeak)
-3. `tests/fixtures/m1-solutions.ts`, `tests/sim/*.test.ts`(AC-5~15), `vitest.config.ts`
-4. 게임 레이어: 입력(키보드 2분할·패드), 빌드(고스트·놓기/집기·굳히기), 흐름·세션, 테스트 훅·진단
-5. 렌더(디오라마 카메라·메시·이펙트), UI(DOM 화면), 오디오(합성 6종), 템플릿 제거
-6. Playwright: 설정 정리, visual 갱신, play.spec.ts(AC-16~27), README, 하네스에 sim·play 등록
-7. 검수(ax-verifier 역할) → `ax.cjs loop record`
+## 해법 (tests/fixtures/m1-solutions.ts)
+| 목표 | 해법 | 별 | 이유 |
+|---|---|---|---|
+| 촛불 끄기 | 선풍기 1개 | ★1 | wind |
+| 촛불 끄기 | 도미노 2세트 → 기둥 몸 → 선풍기 | ★3 | wind |
+| 촛불 끄기 | 스프링 (불꽃 직격 / 쓰러뜨리기) | ★1 | flame / tilt |
+| 할아버지 깨우기 | 스프링으로 자동차 날리기 | ★2 | impact |
+| TV 켜기 | 판자 벽으로 공 꺾기 | ★1 | button |
+
+## 다음
+1. 사람 플레이테스트 (README "플레이테스트 진행 방법"). 통과 기준은 "한 판 더"
+2. 그래픽 패스: 밝고 선명한 색감, 단순하고 깔끔한 형태, 귀엽고 웃긴 캐릭터 (명세 작성 중 → `docs/specs/art-pass.md`)
