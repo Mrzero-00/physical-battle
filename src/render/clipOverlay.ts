@@ -43,6 +43,7 @@ export interface Plate {
 export interface ClipView {
   goal: string;
   stages: number;
+  fast: boolean;
   heads: (Point | null)[];
   calls: { player: number; label: string }[];
   grandpa: (Point & { awake: boolean }) | null;
@@ -154,6 +155,7 @@ export function layoutClip(view: ClipView, measure: Measure): Plate[] {
   const calls = [...view.calls]
     .sort((a, b) => a.player - b.player)
     .map(({ player, label }) => plateOf([{ text: `P${player + 1} ${label}!`, size: 64, color: ink }], measure, white, PLAYER_COLORS[player]));
+  if (view.fast) calls.push(plateOf([{ text: '빨리 감기 »', size: 64, color: ink }], measure));
   const plates = [
     put(goal, EDGE, EDGE),
     put(count, CLIP_SIZE.width - EDGE - count.width, EDGE),

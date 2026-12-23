@@ -1,6 +1,7 @@
 // 플레이 테스트 (2인·4인 실제 입력, 모의 패드와 끊김, 세 목표 완주, 실패와 수리, 작동 중 개입과 마지막 기회, 리플레이 해시, 클립 저장, 캐릭터 반응·연출·글자 대비)
 import { expect, test, type Page } from '@playwright/test';
 import type { DeviceId } from '../src/input/devices';
+import { planClip } from '../src/game/clipPlan';
 import { SCENE_COLORS } from '../src/render/palette';
 import { GOALS } from '../src/sim/data/goals';
 import type { Layout } from '../src/sim/layout';
@@ -123,6 +124,18 @@ async function startRun(page: Page, layout: Layout, timeScale: number): Promise<
 
 async function setSpeed(page: Page, timeScale: number): Promise<void> {
   await page.evaluate((scale) => window.__THREE_GAME_TEST_HOOKS__?.setTimeScale(scale), timeScale);
+}
+
+async function skipGoals(page: Page, count: number): Promise<void> {
+  for (let i = 0; i < count; i++) {
+    await startRun(page, { placements: [], bodies: [] }, 8);
+    await waitPhase(page, 'result');
+    await page.keyboard.down('KeyR');
+    await waitPhase(page, 'goal');
+    await page.keyboard.up('KeyR');
+    await page.keyboard.press('Space');
+    await waitPhase(page, 'build');
+  }
 }
 
 async function waitLastChance(page: Page): Promise<Diag> {
@@ -1025,7 +1038,7 @@ test('IV-12·IV-13 마지막 기회를 그만두고, 모두 굳으면 건너뛰�
 });
 
 test('CL-4~CL-9·CL-12 살린 작동을 클립으로 저장하면 누가 무엇을 해서 어떻게 끝났는지 영상에 담긴다', async ({ page }) => {
-  test.setTimeout(25_000);
+  test.setTimeout(30_000);
   const errors = collectErrors(page);
   const requests: string[] = [];
   page.on('request', (r) => requests.push(r.url()));
@@ -1036,31 +1049,34 @@ test('CL-4~CL-9·CL-12 살린 작동을 클립으로 저장하면 누가 무엇�
   await waitPhase(page, 'goal');
   await page.keyboard.press('Space');
   await waitPhase(page, 'build');
-  await startRun(page, rescue('puff'), 8);
-  await waitLastChance(page);
-  await walkPad(page, 0, 1, [[-1.7, -1.2], [-0.55, -1.8]]);
-  await tapPad(page, 0, 'a');
+  await skipGoals(page, 2);
+  await startRun(page, rescue('stomp'), 8);
+  const opened = await waitLastChance(page);
+  await walkPad(page, 0, 1, [[-2.2, 3.4], [-3.47, 1.79]]);
+  await tapPad(page, 0, 'y');
   await setSpeed(page, 8);
   await waitPhase(page, 'result');
   const saved = await diag(page);
-  expect(saved.run, '입김으로 살린 작동').toMatchObject({ success: true, nudges: [{ player: 1, kind: 'puff' }] });
-  await expect(page.locator('.help-line')).toHaveText('P2의 입김이 살렸어요!');
+  expect(saved.run, '점프로 살린 작동').toMatchObject({ success: true, nudges: [{ player: 1, kind: 'stomp', tick: opened.run?.tick }] });
+  await expect(page.locator('.help-line')).toHaveText('P2의 점프가 살렸어요!');
   await setSpeed(page, 1);
 
   const button = page.locator('#screen-result [data-act="clip"]');
   await expect(button.locator('kbd'), 'CL-4 참가한 기기의 키').toHaveText(['C', 'Y']);
+  await page.waitForTimeout(1500);
   const earlier = requests.length;
   const [download, samples] = await Promise.all([page.waitForEvent('download'), watchClip(page), button.click()]);
   await waitPhase(page, 'result');
   const after = await diag(page);
   expect(requests.slice(earlier).filter((url) => !url.startsWith('blob:')), 'CL-12 클립을 만드는 동안의 요청').toEqual([]);
   expect(after.clip, 'CL-9 다시 돌린 작동').toMatchObject({ hash: saved.run?.hash, matches: true, saved: 1, problem: null, sound: true });
-  expect(after.run?.hash, 'CL-9 Node에서 다시 돌린 것과 같음').toBe(simulate(await loadRapier(), GOALS[0], rescue('puff'), { nudges: saved.run?.nudges }).hash);
+  const node = simulate(await loadRapier(), GOALS[2], rescue('stomp'), { nudges: saved.run?.nudges });
+  expect(after.run?.hash, 'CL-9 Node에서 다시 돌린 것과 같음').toBe(node.hash);
   expect(after.players.map((p) => p.position), '클립 뒤에도 마지막에 선 자리').toEqual(saved.players.map((p) => p.position));
 
   const file = await openClip(page, download);
   await expect(page.locator('.clip-note'), 'CL-5 결과 카드의 파일 이름').toHaveText(`저장했어요: ${file.name}`);
-  expect(file.name).toMatch(/^인간장치_촛불끄기_성공_\d{4}-\d{6}\.(mp4|webm)$/);
+  expect(file.name).toMatch(/^인간장치_TV켜기_성공_\d{4}-\d{6}\.(mp4|webm)$/);
   expect([file.width, file.height], 'CL-5 크기').toEqual([1280, 720]);
   expect(Math.abs(file.seconds - after.clip.seconds), `CL-5 길이 ${file.seconds} ${after.clip.seconds}`).toBeLessThanOrEqual(0.3);
   expect(file.bytes.length, 'CL-5 용량').toBeLessThanOrEqual(10_000_000);
@@ -1068,13 +1084,21 @@ test('CL-4~CL-9·CL-12 살린 작동을 클립으로 저장하면 누가 무엇�
   else expect(file.bytes.toString('hex', 0, 4), 'CL-5 webm 머리').toBe('1a45dfa3');
 
   const says = (s: ClipSample, text: string) => s.clip.texts.some((t) => t.text === text);
-  const helping = samples.filter((s) => says(s, 'P2 입김!'));
+  const helping = samples.filter((s) => says(s, 'P2 점프!'));
   const winning = samples.find((s) => s.success) as ClipSample;
   const ending = samples.filter((s) => s.clip.state === 'card' && says(s, '성공!'));
   expect([helping.length, ending.length].every((n) => n > 60), 'CL-8 개입 문구와 카드가 1초 넘게 보임').toBe(true);
-  expect(ending.at(-1)?.clip.texts.map((t) => t.text), 'CL-8 카드').toEqual(expect.arrayContaining(['성공!', 'P2의 입김이 살렸어요!', '연쇄 1단계', '인간 장치']));
+  expect(ending.at(-1)?.clip.texts.map((t) => t.text), 'CL-8 카드').toEqual(expect.arrayContaining(['성공!', 'P2의 점프가 살렸어요!', '연쇄 2단계', '인간 장치']));
   expectUncovered(helping[10], helping[10].heads[1], 'CL-6 개입한 P2의 머리');
-  expectUncovered(winning, winning.clip.target, 'CL-6 성공한 순간의 촛불');
+  expectUncovered(winning, winning.clip.target, 'CL-6 성공한 순간의 TV');
+  const [start, end] = planClip(node).fast ?? [0, 0];
+  const rushed = samples.filter((s) => says(s, '빨리 감기 »'));
+  expect(end - start, '오래 기다린 배치').toBeGreaterThan(400);
+  expect(Math.abs(rushed[0].tick - start), 'CL-2 기다린 구간부터').toBeLessThanOrEqual(16);
+  expect(Math.abs((rushed.at(-1)?.tick ?? 0) - end), 'CL-2 개입 2초 앞까지').toBeLessThanOrEqual(16);
+  expect(Math.abs((rushed.at(-1)?.clip.seconds ?? 0) - rushed[0].clip.seconds - 1), 'CL-2 1초로 감음').toBeLessThanOrEqual(0.15);
+  expect(samples[0].tick, 'CL-2 끊기기 전의 마지막 연쇄부터').toBeLessThan(node.chain.at(-1)?.tick ?? 0);
+  expect(Math.abs(after.clip.seconds - after.clip.planned), 'CL-5 계획한 길이').toBeLessThanOrEqual(0.7);
   expect(ending.at(-1)?.roomRight ?? 0, 'CL-6 방이 카드 왼쪽에 들어옴').toBeLessThan(656);
   expect(Math.max(...samples.map((s) => s.calls)), 'CL-6 그리기').toBeLessThanOrEqual(300);
   for (const t of samples.flatMap((s) => s.clip.texts)) expect(t.x >= 0 && t.y >= 0 && t.x + t.width <= 1280 && t.y + t.height <= 720, `CL-8 화면 안 ${JSON.stringify(t)}`).toBe(true);

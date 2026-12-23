@@ -30,7 +30,7 @@ const LONGEST_SECONDS = 18;
 
 export class ClipStudio {
   state: ClipState = 'idle';
-  plan: ClipPlan = { from: 0, to: 0, seconds: 0 };
+  plan: ClipPlan = { from: 0, to: 0, fast: null, seconds: 0 };
   sound = false;
   file: ClipDiagnostics['file'] = null;
   problem: ClipProblem | null = null;

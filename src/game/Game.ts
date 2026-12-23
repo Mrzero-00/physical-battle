@@ -18,7 +18,7 @@ import { RunSim, SLOW_MO_TICKS, TICK_RATE, type PropState, type RunOutcome, type
 import { NUDGES, Screens, helpLine, reasonLine, type HelperView, type NameTag, type PlayerPanel, type ScreenName } from '../ui/Screens';
 import { BuildState } from './build';
 import { faceToward, facingRot, facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
-import { CARD_SECONDS, SLOW_MO_RATE, planClip } from './clipPlan';
+import { CARD_SECONDS, SLOW_MO_RATE, paceAt, planClip } from './clipPlan';
 import { ClipStudio, type ClipProblem } from './clipStudio';
 import { MAX_PLAYERS, keepLastUsed, quickRoster, rosterDevices, slotConnected, takeOver, updateLobby, type Slot } from './party';
 import { ResultKeys } from './resultKeys';
@@ -30,6 +30,7 @@ export type Phase = 'title' | 'goal' | 'build' | 'repair' | 'action' | 'result' 
 const GOAL_CARD_SECONDS = 5;
 const HOLD_TO_RUN = 0.6;
 const MAX_TICKS_PER_FRAME = 16;
+const REAL_PACE = { rate: 1, until: Infinity };
 const DT = 1 / TICK_RATE;
 const DUST_STRENGTH = 0.3;
 const JOIN_HOP_SECONDS = 1;
@@ -645,16 +646,17 @@ export class Game {
     }
   }
 
-  private advance(sim: RunSim, dt: number, until = Infinity): void {
+  private advance(sim: RunSim, dt: number, { rate, until } = REAL_PACE): void {
     const slow = this.slowUntil !== null && sim.tick < this.slowUntil;
-    this.acc += dt * this.timeScale * (slow ? SLOW_MO_RATE : 1);
+    this.acc += dt * this.timeScale * (slow ? SLOW_MO_RATE : rate);
+    const most = MAX_TICKS_PER_FRAME * rate;
     let steps = 0;
-    while (this.acc >= DT && steps < MAX_TICKS_PER_FRAME && !sim.finished && sim.tick < until) {
+    while (this.acc >= DT && steps < most && !sim.finished && sim.tick < until) {
       this.acc -= DT;
       steps += 1;
       this.handleEvents(sim, sim.step());
     }
-    if (steps >= MAX_TICKS_PER_FRAME) this.acc = 0;
+    if (steps >= most || sim.tick >= until) this.acc = 0;
   }
 
   private showRun(sim: RunSim, dt: number): void {
@@ -677,7 +679,7 @@ export class Game {
     if (problem) return this.endClip(problem);
     this.fadeActs(dt);
     if (clips.state === 'run') {
-      this.advance(sim, dt, clips.plan.to);
+      this.advance(sim, dt, paceAt(clips.plan, sim.tick));
       this.showRun(sim, dt);
       this.setFanSound(this.fanRuns(sim));
       this.stage.frameClip(this.goal.target, this.clipPoints(sim));
@@ -710,6 +712,7 @@ export class Game {
     return {
       goal: this.goal.title,
       stages: sim.stages,
+      fast: this.clips.state === 'run' && paceAt(this.clips.plan, sim.tick).rate > 1,
       heads: perPlayer((i) => (this.mode > 1 && i < this.mode ? this.stage.tagPoint(i) : null)),
       calls: sim.nudges.filter((n) => sim.tick - n.tick < CALL_TICKS).map(({ player, kind }) => ({ player, label: NUDGES[kind].label })),
       grandpa: { ...this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake: sim.props.grandpa },

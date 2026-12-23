@@ -1,6 +1,6 @@
-// CL-2 클립 구간 테스트 (기록된 결과의 구간, 개입 앞까지 늘리기, 실패의 끝, 길이 한도)
+// CL-2 클립 구간 테스트 (기록된 결과의 구간, 개입 앞까지 늘리기, 기다림 빨리 감기, 실패의 끝, 길이 한도)
 import { describe, expect, test } from 'vitest';
-import { planClip } from '../../src/game/clipPlan';
+import { CARD_SECONDS, paceAt, planClip } from '../../src/game/clipPlan';
 import { emptyLayout } from '../../src/sim/layout';
 import { simulate, type RunOutcome } from '../../src/sim/run';
 import { M1_SOLUTIONS } from '../fixtures/m1-solutions';
@@ -59,7 +59,52 @@ describe('CL-2 클립 구간', () => {
     expect(to({ endTick: 2400, last: 500 }), '오래 구르는 공은 5초 뒤에 자름').toBe(800);
     expect(to({ endTick: 760, last: 300, nudges: [700] }), '60틱 뒤에 끝난 개입까지 보임').toBe(760);
     expect(to({ endTick: 900, last: 300, nudges: [780] }), '개입 뒤 1.5초').toBe(870);
-    expect(planClip(outcome({ endTick: 2400, last: 500 }))).toEqual({ from: 290, to: 800, seconds: 10.3 });
+    expect(planClip(outcome({ endTick: 2400, last: 500 }))).toEqual({ from: 290, to: 800, fast: null, seconds: 10.3 });
+  });
+
+  test('개입 전에 연쇄 없이 6초 넘게 기다렸으면, 그 사이를 1초로 빨리 감아 마지막 연쇄부터 보여 준다', () => {
+    const plan = (successTick: number, nudges: number[]) => planClip(outcome({ successTick, endTick: successTick + 90, last: 264, nudges }));
+    expect(plan(920, [919])).toEqual({ from: 175, to: 1010, fast: [354, 799], seconds: 10.5 });
+    expect(plan(920, [919, 919]), '같은 틱의 두 명').toEqual(plan(920, [919]));
+    expect(plan(625, [624]), '6초').toMatchObject({ from: 265, fast: null });
+    expect(plan(626, [625]), '6초를 넘음').toMatchObject({ from: 175, fast: [354, 505] });
+    expect(plan(920, [700, 919]), '앞사람의 개입 뒤로는 짧게 기다림').toMatchObject({ from: 560, fast: null });
+    expect(plan(1039, [919]), '감기 앞에 1초가 남음').toMatchObject({ from: 294, fast: [354, 799] });
+    expect(plan(1040, [919]), '감기 앞에 1초가 남지 않음').toMatchObject({ from: 680, fast: null });
+    expect(planClip(outcome({ endTick: 1000, last: 264, nudges: [919] })), '실패').toEqual({ from: 105, to: 1000, fast: [354, 799], seconds: 10.3 });
+  });
+
+  test('살린 배치는 모두 끊기기 전의 마지막 연쇄부터 보인다', async () => {
+    const R = await rapier();
+    for (const r of RESCUES.filter((x) => x.effect === 'saved')) {
+      const o = simulate(R, goal(r.goal), r.layout, { nudges: [r.nudge] });
+      const before = o.chain.filter((c) => c.tick < r.nudge.tick);
+      expect(planClip(o).from, r.name).toBeLessThan(before[before.length - 1].tick);
+    }
+  });
+
+  test('재생 속도를 따라 끝까지 보면 계획한 길이와 같고, 속도가 바뀌는 틱에서 멈춘다', () => {
+    const plans = [
+      planClip(outcome({ successTick: 440, endTick: 530, last: 421 })),
+      planClip(outcome({ successTick: 920, endTick: 1010, last: 264, nudges: [919] })),
+      planClip(outcome({ endTick: 2400, last: 30, nudges: [2300] })),
+    ];
+    for (const plan of plans) {
+      const stops: number[] = [];
+      let shown = 0;
+      for (let tick = plan.from; tick < plan.to; tick++) {
+        const { rate, until } = paceAt(plan, tick);
+        expect(until).toBeGreaterThan(tick);
+        if (stops.at(-1) !== until) stops.push(until);
+        shown += 1 / rate / 60;
+      }
+      const extra = plan.to === 2390 ? 0 : 1.2;
+      expect(shown + extra + CARD_SECONDS, JSON.stringify(plan)).toBeCloseTo(plan.seconds, 6);
+      expect(stops).toEqual([...(plan.fast ?? []), plan.to]);
+    }
+    expect(paceAt(plans[1], 353).rate).toBe(1);
+    expect(paceAt(plans[1], 354).rate).toBeCloseTo(445 / 60, 9);
+    expect(paceAt(plans[1], 799).rate).toBe(1);
   });
 
   test('모든 해법과 개입 배치에서 구간이 작동 안에 있고 15.5초를 넘지 않는다', async () => {

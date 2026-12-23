@@ -5,7 +5,7 @@ import { CLIP_COLORS, PLAYER_COLORS } from '../../src/render/palette';
 import { REASON_TEXT } from '../../src/ui/Screens';
 
 const measure = (text: string, size: number) => [...text].reduce((sum, c) => sum + (/[가-힣★]/.test(c) ? 0.92 : c === ' ' ? 0.3 : 0.62), 0) * size;
-const RUN: ClipView = { goal: '할아버지 깨우기', stages: 12, heads: [], calls: [], grandpa: null, stuck: null, card: null };
+const RUN: ClipView = { goal: '할아버지 깨우기', stages: 12, fast: false, heads: [], calls: [], grandpa: null, stuck: null, card: null };
 const CARD: ClipView = { ...RUN, card: { success: true, stars: 2, reason: REASON_TEXT.wind, help: 'P4의 박수가 살렸어요!' } };
 const NO_REACH = '연쇄가 목표까지 닿지 못했어요';
 
@@ -58,6 +58,14 @@ describe('CL-8 작동 부분의 글자', () => {
       ].sort((a, b) => a.text.localeCompare(b.text)),
     );
     expect(texts(layout({ grandpa: { x: 900, y: 200, awake: true } }))).toContainEqual({ text: '!', size: 44 });
+  });
+
+  test('빨리 감는 동안에는 개입 문구 자리에 표시가 있고 다른 판과 겹치지 않는다', () => {
+    const plates = layout({ calls: busy.calls, fast: true });
+    expect(texts(plates)).toContainEqual({ text: '빨리 감기 »', size: 64 });
+    expectInside(plates);
+    plates.forEach((a, i) => plates.slice(i + 1).forEach((b) => expect(overlap(a, b), `${a.runs[0].text} ${b.runs[0].text}`).toBe(false)));
+    expect(texts(layout({ fast: true }, CARD)).some((t) => t.text.startsWith('빨리')), '카드에는 없음').toBe(false);
   });
 
   test('나란히 서도 이름표끼리 겹치지 않고, 뒤 번호가 위로 간다', () => {
