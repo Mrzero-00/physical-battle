@@ -1,5 +1,7 @@
 # M1 프로토타입 명세 — 인간 장치
 
+> 시작 화면, 인원, 기기 배정에 관한 기준은 [m2-party.md](m2-party.md)가 대신합니다.
+
 - 작성: ax-planner(초안) → 승인: 메인(사용자 위임 "기획 따라 알아서 진행", 2026-12-23)
 - 기준 문서: `docs/concept/human-contraption.md`
 
