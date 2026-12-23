@@ -782,7 +782,8 @@ test('IV-3·IV-10·IV-11 네 명이 작동 중에 걷고 개입하고, 리플레
   const helpers = page.locator('.helper');
 
   const walked: Layout = { ...rescue('puff'), bodies: [{ player: 3, pose: 'pillar', gx: 6, gz: 12, yMm: 0, rot: 20 }] };
-  const standing = (d: Diag) => d.players.slice(0, 3).map((p) => p.position);
+  const spots = (d: Diag) => d.players.map((p) => p.position);
+  const standing = (d: Diag) => spots(d).slice(0, 3);
   const before = standing(await diag(page));
   await startRun(page, walked, 1);
   const lateJoin = async () => {
@@ -840,7 +841,7 @@ test('IV-3·IV-10·IV-11 네 명이 작동 중에 걷고 개입하고, 리플레
   const layout = rescue('puff');
   await startRun(page, layout, 8);
   await waitLastChance(page);
-  await Promise.all([walkPad(page, 0, 1, [[-1.7, -1.2], [-0.55, -1.8]]), walkPad(page, 3, 2, [[1.7, 1], [1.7, -1.3], [0.55, -1.5]])]);
+  await Promise.all([walkPad(page, 0, 1, [[-1.7, -1.2], [-0.55, -1.8]]), walkPad(page, 3, 2, [[1.7, 1], [1.7, -1.3], [0.55, -1.5]]), walkPad(page, 2, 3, [[-1.6, 2.6]])]);
   const ready = await diag(page);
   expect(ready.players.map((p) => p.nudge), 'IV-11 곁에 선 두 사람').toEqual(['far', 'ok', 'ok', 'far']);
   await expect(page.locator('.helper.near')).toHaveCount(2);
@@ -882,6 +883,8 @@ test('IV-3·IV-10·IV-11 네 명이 작동 중에 걷고 개입하고, 리플레
   await waitPhase(page, 'result');
   const replayed = await diag(page);
   expect(replayed.replay, 'IV-3 리플레이').toMatchObject({ hash: helped.run?.hash, matches: true });
+  expect(spots(again)[3], '리플레이에서 개입하지 않은 사람은 구경 자리').not.toEqual(spots(helped)[3]);
+  expect(spots(replayed), '리플레이를 본 뒤에도 마지막에 선 자리').toEqual(spots(helped));
   expectSameRun(replayed, simulate(R, GOALS[0], layout, { nudges: both.run?.nudges }), 'IV-3 리플레이 뒤에도 같은 결과');
   await tapPad(page, 2, 'a');
   await waitPhase(page, 'replay');

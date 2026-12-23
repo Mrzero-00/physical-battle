@@ -92,6 +92,7 @@ export class Game {
   private holdTime = perPlayer(() => 0);
   private preRunLayout: Layout | null = null;
   private preRunCharacters: Character[] | null = null;
+  private lastStands: Character[] = [];
   private sim: RunSim | null = null;
   private acc = 0;
   private timeScale = 1;
@@ -281,10 +282,12 @@ export class Game {
     this.stage.setProps(this.props, skipped);
     this.setFanSound(false);
     if (replay) {
+      this.characters = this.lastStands.map((c) => ({ ...c }));
       this.replayState = { active: false, hash: outcome.hash, matches: outcome.hash === this.outcome?.hash };
       if (!this.replayState.matches) console.error('리플레이 해시 불일치', outcome.hash, this.outcome?.hash);
     } else {
       this.outcome = outcome;
+      this.lastStands = this.characters.map((c) => ({ ...c }));
       if (!this.session) return;
       this.help = this.judgeHelp(outcome);
       this.session.current.nudges += outcome.nudges.length;
