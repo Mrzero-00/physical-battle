@@ -7,5 +7,6 @@
   {"name":"판자 벽으로 꺾기","goal":"tv_on","hash":"9e3876f5","endTick":390,"successTick":300,"stages":1,"reason":"button","starCount":1},
   {"name":"빈 배치 candle_out","goal":"candle_out","hash":"0b86c886","endTick":712,"successTick":null,"stages":0,"reason":null,"starCount":0},
   {"name":"빈 배치 wake_grandpa","goal":"wake_grandpa","hash":"680a9e0d","endTick":301,"successTick":null,"stages":0,"reason":null,"starCount":0},
-  {"name":"빈 배치 tv_on","goal":"tv_on","hash":"a2b90828","endTick":303,"successTick":null,"stages":0,"reason":null,"starCount":0}
+  {"name":"빈 배치 tv_on","goal":"tv_on","hash":"a2b90828","endTick":303,"successTick":null,"stages":0,"reason":null,"starCount":0},
+  {"name":"경사 몸에 닿은 시작 공","goal":"candle_out","hash":"d5ff6577","endTick":347,"successTick":null,"stages":1,"reason":null,"starCount":0}
 ]
