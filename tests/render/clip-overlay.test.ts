@@ -173,26 +173,41 @@ describe('GD-8 이름표가 튀지 않는다', () => {
     expect([tag(0.3, 900), tag(1.2, 900), tag(1.3, 900)].map((t) => t && 300 - t.y), '갑자기 멀어지면').toEqual([undefined, undefined, up[0]]);
   });
 
+  test('화면 밖에 나갔다 돌아온 사람의 이름표는, 자리가 멀어졌거나 나가기 전에 가려졌어도 바로 보인다', () => {
+    const shown = (path: [number, number][]) => {
+      const labels = new Map<string, Label>();
+      return path.map(([x, y], f) => nameOf(layoutClip({ ...RUN, heads: [{ x, y }] }, measure, f / 60, labels), 0) !== undefined);
+    };
+    expect(shown([[1180, 715], [1220, 730], [1262, 715]]), '나간 자리에서 멀리 돌아옴').toEqual([true, false, true]);
+    expect(shown([[1160, 130], [1160, -5], [640, 300]]), '판에 가려진 채 나감').toEqual([false, false, true]);
+    expect(shown([[1160, 130], [1160, -5], [1160, 130], [640, 300]]), '판에 가려지는 자리로 돌아오면 그때부터 다시 셈').toEqual([false, false, false, false]);
+  });
+
   test('카메라가 어디서 어떻게 당기든, 보이는 이름표는 머리에서 본 자리가 한 프레임에 15px 넘게 바뀌지 않는다', () => {
     let seed = 3;
     const random = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
-    let [shown, hidden, climbed] = [0, 0, 0];
+    let [shown, hidden, climbed, returned] = [0, 0, 0, 0];
     for (let n = 0; n < 200; n++) {
       const spots = [0, 1, 2, 3].map(() => ({ x: (random() - 0.5) * 260, y: (random() - 0.5) * 160 }));
       const middle = { x: 300 + random() * 680, y: 40 + random() * 560 };
       const labels = new Map<string, Label>();
       const was: ({ x: number; y: number } | null)[] = [null, null, null, null];
       const left = was.map(() => -Infinity);
+      const out = was.map(() => false);
       for (let f = 0; f < 180; f++) {
         const zoom = 1.45 - 0.45 * Math.cos((f / 90) * Math.PI);
         const heads = spots.map((s) => ({ x: middle.x + s.x * zoom, y: middle.y + s.y * zoom }));
         const plates = layoutClip({ ...RUN, heads }, measure, f / 60, labels);
         heads.forEach((head, i) => {
           if (!inView(head, CLIP_SIZE)) {
-            [was[i], left[i]] = [null, -Infinity];
+            [was[i], left[i], out[i]] = [null, -Infinity, f > 0];
             return;
           }
           const plate = nameOf(plates, i);
+          if (out[i]) {
+            expect(plate !== undefined, `${n}번째 배치 ${f}번째 프레임 P${i + 1}이 화면으로 돌아온 때`).toBe(nameOf(layoutClip({ ...RUN, heads }, measure), i) !== undefined);
+            [out[i], returned] = [false, returned + 1];
+          }
           const now = plate ? { x: plate.x - head.x, y: plate.y - head.y } : null;
           const before = was[i];
           if (now && before) expect(Math.hypot(now.x - before.x, now.y - before.y), `${n}번째 배치 ${f}번째 프레임 P${i + 1}`).toBeLessThanOrEqual(15);
@@ -205,7 +220,7 @@ describe('GD-8 이름표가 튀지 않는다', () => {
         });
       }
     }
-    expect([shown / (shown + hidden) > 0.7, climbed > 1000], '대부분 보이고, 위로 쌓이는 배치도 많이 들어 있음').toEqual([true, true]);
+    expect([shown / (shown + hidden) > 0.7, climbed > 1000, returned > 10], '대부분 보이고, 위로 쌓이는 배치와 화면으로 돌아오는 사람도 들어 있음').toEqual([true, true, true]);
   });
 });
 

@@ -190,6 +190,9 @@ export function layoutClip(view: ClipView, measure: Measure, seconds = 0, labels
     labels.set(text, { x, y, covered });
     return seconds - covered >= AWAY_SECONDS;
   };
+  view.heads.forEach((head, i) => {
+    if (!head || !inView(head, CLIP_SIZE)) labels.delete(`P${i + 1}`);
+  });
   const tags = view.solo ? [] : nameTags(view.heads, measure, plates).flatMap(({ plate, head }) => (clear(plate, plates, head) ? [plate] : []));
   if (view.grandpa && inView(view.grandpa, CLIP_SIZE)) {
     const { x, y, awake } = view.grandpa;
