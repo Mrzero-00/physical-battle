@@ -172,6 +172,12 @@ export class BuildState {
     return { feedback: 'reject', snapped: null };
   }
 
+  badSpot(i: number): boolean {
+    const { kind, ghost } = this.players[i];
+    if (!ghost || ghost.state === 'place') return false;
+    return ghost.state === 'pick' || (kind !== null && this.budget(kind) > 0);
+  }
+
   canFreeze(i: number, c: Character): boolean {
     return this.posesThatFit(i, c, POSE_ORDER).length > 0;
   }

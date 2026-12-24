@@ -631,18 +631,15 @@ export class Game {
       pieces: placements.length + bodies.length,
       secondsLeft: this.buildTimeLeft,
       lastChance: this.lastSeconds > 0,
-      seats: this.build.players.map(({ kind, ghost }, i) => {
-        const partsLeft = kind ? this.build.budget(kind) : 0;
-        return {
-          device: lastUsed(this.roster[i]?.devices.filter(this.isConnected) ?? [], (d) => this.input.usedAt(d)),
-          releasePresses: this.build.pressesToRelease(i, this.characters[i]),
-          partsLeft,
-          badSpot: partsLeft > 0 && ghost !== null && ghost.state !== 'place',
-          noRoom: !this.build.canFreeze(i, this.characters[i]),
-          moving: this.moving[i],
-          nudge: this.aims[i]?.result ?? null,
-        };
-      }),
+      seats: this.build.players.map(({ kind }, i) => ({
+        device: lastUsed(this.roster[i]?.devices.filter(this.isConnected) ?? [], (d) => this.input.usedAt(d)),
+        releasePresses: this.build.pressesToRelease(i, this.characters[i]),
+        partsLeft: kind ? this.build.budget(kind) : 0,
+        badSpot: this.build.badSpot(i),
+        noRoom: !this.build.canFreeze(i, this.characters[i]),
+        moving: this.moving[i],
+        nudge: this.aims[i]?.result ?? null,
+      })),
     };
   }
 

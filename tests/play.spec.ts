@@ -730,6 +730,7 @@ test('GD-3·GD-5·GD-8~GD-10 네 명이 첫 빌드에서 각자 자기 키로 �
   await walkUntilGhost(page, 'KeyD', 'place');
   await page.keyboard.press('KeyF');
   await waitHint(page, 1, 'cycle', 'GD-2 남이 놓아서 고른 부품이 떨어지면 다시 바꾸기');
+  expect((await diag(page)).guide.hints[1], 'GD-2 떨어진 부품은 걸어서 풀리지 않으므로 바꾸기 키').toMatchObject({ text: '부품 바꾸기', keys: [';'] });
   await page.keyboard.press('Semicolon');
   await waitHint(page, 1, 'run', 'GD-2 바꾸면 하던 단계');
   await Promise.all([walkKeys(page, 0, [[-0.6, 2.4]]), walkPad(page, 3, 2, [[-0.6, 2.4]]), walkPad(page, 1, 3, [[-0.6, 2.4]])]);

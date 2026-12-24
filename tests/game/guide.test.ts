@@ -7,6 +7,8 @@ import type { Phase } from '../../src/game/Game';
 import { lastUsed } from '../../src/game/party';
 import { DEVICE_ORDER, type DeviceId } from '../../src/input/devices';
 import { GOALS } from '../../src/sim/data/goals';
+import type { PartKind } from '../../src/sim/data/parts';
+import { addPlacement } from '../../src/sim/layout';
 import type { NudgeResult } from '../../src/sim/nudge';
 
 const SEAT: Seat = { device: 'kb-left', releasePresses: 0, partsLeft: 2, badSpot: false, noRoom: false, moving: true, nudge: null };
@@ -329,6 +331,55 @@ test('GD-4 기기가 둘이면 마지막으로 쓴 것, 안 썼으면 키보드'
   expect(pick(['kb-left', 'pad0'], { pad0: 6, 'kb-left': 6 }), '같은 프레임').toBe('kb-left');
   expect(pick(['pad0'], { 'kb-left': 9 })).toBe('pad0');
   expect(pick([], {})).toBeNull();
+});
+
+describe('GD-2 고스트로 보는 나쁜 자리', () => {
+  const ME = 1;
+  const OPEN = { index: ME, x: 0, z: 2, fx: 1, fz: 0, walk: 0 };
+  const WALL = { ...OPEN, x: 4.6, z: 3.2 };
+
+  function standing(kind: PartKind, at = OPEN): BuildState {
+    const build = new BuildState(GOALS[0], 2);
+    build.players[ME].kind = kind;
+    build.updateGhost(ME, at);
+    return build;
+  }
+
+  function useUp(build: BuildState, kind: PartKind): void {
+    for (let gx = -16; build.budget(kind) > 0; gx += 6) addPlacement(build.layout, kind, gx, -8, 0, 0);
+  }
+
+  test('제 색이면 괜찮고, 벽 앞이나 놓은 부품 앞이면 나쁘고, 굳으면 보지 않는다', () => {
+    const build = standing('ramp');
+    expect([build.players[ME].ghost?.state, build.badSpot(ME)]).toEqual(['place', false]);
+    build.act(ME);
+    expect([build.updateGhost(ME, OPEN)?.state, build.badSpot(ME)]).toEqual(['pick', true]);
+    build.freeze(ME, OPEN);
+    expect([build.updateGhost(ME, OPEN), build.badSpot(ME)]).toEqual([null, false]);
+    const wall = standing('ramp', WALL);
+    expect([wall.players[ME].ghost?.state, wall.badSpot(ME)]).toEqual(['reject', true]);
+  });
+
+  test('고른 부품을 남이 다 쓰면 걸어서 풀리지 않는 빨간색은 괜찮다고 보지만, 놓은 부품 앞은 그대로 나쁘다', () => {
+    for (const at of [OPEN, WALL]) {
+      const build = standing('fan', at);
+      useUp(build, 'fan');
+      expect([build.updateGhost(ME, at)?.state, build.badSpot(ME)]).toEqual(['reject', false]);
+    }
+    const build = standing('ping_pong_ball');
+    expect(build.act(ME)).toBe('place');
+    const { kind } = build.players[ME];
+    if (!kind) throw new Error('고른 부품');
+    expect([build.updateGhost(ME, OPEN)?.state, build.badSpot(ME)]).toEqual(['pick', true]);
+    useUp(build, kind);
+    expect([build.players[ME].kind, build.budget(kind)]).toEqual([kind, 0]);
+    expect([build.updateGhost(ME, OPEN)?.state, build.badSpot(ME)]).toEqual(['pick', true]);
+    const guide = after('walk', 'place', 'cycle');
+    const seat = () => solo({ partsLeft: build.budget(kind), badSpot: build.badSpot(ME), moving: false });
+    expect(look(guide, seat(), 1)).toMatchObject({ step: 'cycle', text: '빈 곳으로' });
+    build.updateGhost(ME, { ...OPEN, z: 3 });
+    expect(look(guide, seat())).toMatchObject({ step: 'cycle', text: '부품 바꾸기' });
+  });
 });
 
 test('GD-2 굳을 자리가 있는지가 실제로 굳는지와 같다', () => {
