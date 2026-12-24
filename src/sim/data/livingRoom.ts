@@ -47,7 +47,7 @@ export const LIVING_ROOM = {
       radius: 0.32,
       halfHeight: 0.3,
       rot: 16,
-      mark: vec(3.875, 0.46, 1.125),
+      mark: vec(3.875, 1.6, 1.125),
       view: [vec(3.875, 1.45, 1.125), vec(3.875, 2.2, 1.125), vec(3.875, 0.46, 1.125)],
     },
     tv_button: {
