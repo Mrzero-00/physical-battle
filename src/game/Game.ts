@@ -9,12 +9,11 @@ import { PLAYER_COLORS } from '../render/palette';
 import { Stage, type CameraMode, type CharacterView } from '../render/Stage';
 import { GOALS, type GoalDef } from '../sim/data/goals';
 import { PARTS, type PartKind } from '../sim/data/parts';
-import { PROPS } from '../sim/data/room';
 import { budgetKinds, cloneLayout, validateLayout, type Layout, type Rect } from '../sim/layout';
 import { add, vec, yawCos, yawSin } from '../sim/math';
 import type { NudgeKind, NudgeRecord, NudgeResult } from '../sim/nudge';
 import { loadRapier, type Rapier } from '../sim/rapier';
-import { RunSim, SLOW_MO_TICKS, TICK_RATE, type PropState, type RunOutcome, type SimEvent } from '../sim/run';
+import { RunSim, SLOW_MO_TICKS, TICK_RATE, freshProps, type PropState, type RunOutcome, type SimEvent } from '../sim/run';
 import { NUDGES, Screens, helpLine, reasonLine, type HeadTag, type HelperView, type PlayerPanel, type ScreenName } from '../ui/Screens';
 import { BuildState } from './build';
 import { faceToward, facingRot, facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
@@ -24,7 +23,7 @@ import { Guide, type GuideScene, type Hint } from './guide';
 import { MAX_PLAYERS, keepLastUsed, lastUsed, quickRoster, rosterDevices, slotConnected, takeOver, updateLobby, type Slot } from './party';
 import { ResultKeys } from './resultKeys';
 import { Session } from './session';
-import { SPECTATOR_HOMES, TITLE_SPOTS, spectatorSpots } from './spectators';
+import { spectatorSpots } from './spectators';
 import { ghostStep, traceStarter, type StarterPath } from './starterPath';
 
 export type Phase = 'title' | 'goal' | 'build' | 'repair' | 'action' | 'result' | 'replay' | 'clip' | 'summary';
@@ -104,9 +103,9 @@ export class Game {
   private starterPath: StarterPath | null = null;
   private goal: GoalDef = GOALS[0];
   private build: BuildState = new BuildState(GOALS[0], 1);
-  private characters: Character[] = perPlayer(spawnCharacter);
-  private obstacles: Rect[] = obstaclesFor(GOALS[0]);
-  private spectators = SPECTATOR_HOMES;
+  private characters: Character[] = perPlayer((i) => spawnCharacter(i, this.goal.room));
+  private obstacles: Rect[] = obstaclesFor(this.goal);
+  private spectators = this.goal.room.spectatorHomes;
   private buildTimeLeft = 0;
   private buildElapsed = 0;
   private goalCardLeft = GOAL_CARD_SECONDS;
@@ -141,10 +140,10 @@ export class Game {
   private acting = perPlayer(() => ({ kind: null as NudgeKind | null, left: 0 }));
   private aims = perPlayer<Aim | null>(() => null);
   private fanOn = false;
-  private props: PropState = { candle: false, grandpa: false, tv_button: false };
+  private props: PropState = freshProps(this.goal.room);
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.stage = new Stage(canvas);
+    this.stage = new Stage(canvas, this.goal.room);
     const root = canvas.closest('#app');
     if (!(root instanceof HTMLElement)) throw new Error('Missing #app');
     this.screens = new Screens(root);
@@ -251,10 +250,10 @@ export class Game {
     }
     this.disposeSim();
     this.stage.stopRun();
-    this.clearProps();
     this.goal = GOALS[index];
+    this.clearProps();
     this.build = new BuildState(this.goal, this.mode);
-    this.characters = perPlayer(spawnCharacter);
+    this.characters = perPlayer((i) => spawnCharacter(i, this.goal.room));
     this.obstacles = obstaclesFor(this.goal);
     this.stage.setGoal(this.goal);
     if (index === 0 && this.R && !this.starterPath) {
@@ -476,8 +475,9 @@ export class Game {
     this.mode = 1;
     this.setRoster(keepLastUsed(this.roster, this.isConnected, (d) => this.input.usedAt(d)));
     this.goal = GOALS[0];
+    this.clearProps();
     this.build = new BuildState(this.goal, this.mode);
-    this.characters = perPlayer(spawnCharacter);
+    this.characters = perPlayer((i) => spawnCharacter(i, this.goal.room));
     this.stage.setGoal(this.goal);
     this.stage.setBreakMarker(null);
     this.outcome = null;
@@ -492,7 +492,7 @@ export class Game {
   }
 
   private clearProps(): void {
-    this.props = { candle: false, grandpa: false, tv_button: false };
+    this.props = freshProps(this.goal.room);
   }
 
   private update(dt: number): void {
@@ -617,7 +617,7 @@ export class Game {
   private walk(player: number, dt: number): boolean {
     const c = this.characters[player];
     const { x, z } = c;
-    const moved = moveCharacter(c, this.input.intent(player), dt, this.obstacles);
+    const moved = moveCharacter(c, this.input.intent(player), dt, this.obstacles, this.goal.room);
     this.guide.walked(player, Math.hypot(c.x - x, c.z - z));
     return moved;
   }
@@ -779,7 +779,7 @@ export class Game {
       heads: perPlayer((i) => (i < this.mode ? this.stage.tagPoint(i) : null)),
       solo: this.mode === 1,
       calls: sim.nudges.filter((n) => sim.tick - n.tick < CALL_TICKS).map(({ player, kind }) => ({ player, label: NUDGES[kind].label })),
-      grandpa: { ...this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake: sim.props.grandpa },
+      grandpa: this.sleeperLabel(sim.props),
       stuck: ending ? this.stage.breakLabelPoint() : null,
       card: ending ? { success, stars: this.resultStars, reason: reasonLine(success, reason), help: helpLine(this.help, nudges) } : null,
     };
@@ -938,7 +938,7 @@ export class Game {
     });
     const title = this.phase === 'title';
     const views: CharacterView[] = this.characters.map((c, i) => {
-      const spot = title ? TITLE_SPOTS[i] : c;
+      const spot = title ? this.goal.room.titleSpots[i] : c;
       const arrow = this.arrowRot(i);
       return {
         x: spot.x,
@@ -956,9 +956,17 @@ export class Game {
     this.showPath();
     this.stage.update(dt);
     this.screens.setHeadTags(perPlayer((i) => this.headTag(i)));
-    const awake = (this.phase === 'action' || this.phase === 'replay' || this.phase === 'result') && this.props.grandpa;
-    this.screens.setGrandpa(this.phase === 'title' ? null : this.stage.project(add(PROPS.grandpa.head, vec(0, 0.6, 0))), awake);
+    const running = this.phase === 'action' || this.phase === 'replay' || this.phase === 'result';
+    const sleeper = title ? null : this.sleeperLabel(this.props);
+    this.screens.setGrandpa(sleeper, running && Boolean(sleeper?.awake));
     this.screens.setBreak(this.phase === 'result' ? this.stage.breakLabelPoint() : null);
+  }
+
+  private sleeperLabel(props: PropState): ClipView['grandpa'] {
+    for (const [key, prop] of Object.entries(this.goal.room.props)) {
+      if (prop.kind === 'sleeper') return { ...this.stage.project(add(prop.head, vec(0, 0.6, 0))), awake: props[key] };
+    }
+    return null;
   }
 
   private headTag(player: number): HeadTag | null {

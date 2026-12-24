@@ -1,4 +1,4 @@
-// 화면 테스트 (캔버스가 비지 않았는지, 그래픽 지표·팔레트 연결·줄인 움직임·그리기 예산)
+// 화면 테스트 (캔버스가 비지 않았는지, 그래픽 지표·팔레트 연결·줄인 움직임·그리기 예산·방 바꾸기)
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
@@ -6,8 +6,9 @@ import { CLIP_COLORS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from '../src/
 import baseline from './fixtures/art-baseline.json' with { type: 'json' };
 import { FOUR_SPECTATORS } from './fixtures/party-layouts';
 import { artMetrics, captureCanvas, pageLumaMean } from './helpers/art-metrics';
-import { collectErrors, diag, enterBuild, joinParty, loadLayout, openGame, sampleDiag, waitPhase } from './helpers/game';
+import { collectErrors, diag, enterBuild, hold, joinParty, loadLayout, openGame, sampleDiag, settleCamera, waitPhase } from './helpers/game';
 import { installPads } from './helpers/pads';
+import { BELL_ROOM, TINY_ROOM } from './helpers/tiny-room';
 import { colorHex, cssColor } from './helpers/ui-contrast';
 
 type CanvasSample = {
@@ -205,5 +206,118 @@ test('AP-14 이동하며 놓기·집기를 반복해도 지오메트리가 쌓�
   const after = (await diag(page)).renderer.geometries;
   console.log(`ART_GEOMETRIES before=${before} after=${after}`);
   expect(after - before).toBeLessThanOrEqual(3);
+  expect(errors).toEqual([]);
+});
+
+const TINY = '/tests/helpers/tiny-room.ts';
+const BALL = { kind: 'bowling_ball', position: { x: 0.25, y: 0, z: 1 }, rot: 0, velocity: { x: -4, y: 0, z: 0 } };
+
+test('RD-10·RD-11 방을 바꾸면 그 방의 소품이 처음 모습으로 서고, 오가도 쌓이지 않는다', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.route('**/stage.html', (route) => route.fulfill({ contentType: 'text/html', body: '<body style="margin:0"><canvas style="display:block;width:1280px;height:720px"></canvas></body>' }));
+  await page.goto('/stage.html');
+  const seen = await page.evaluate(
+    async ({ paths, starter }) => {
+      const [{ Stage }, { GOALS }, { BELL_ROOM: bellRoom, tinyGoal }] = await Promise.all(paths.map((path) => import(path)));
+      const stage = new Stage(document.querySelector('canvas'), GOALS[0].room);
+      stage.setCameraMode('overview');
+      const [tiny, bell] = [tinyGoal('lamp', starter), tinyGoal('bell', starter, bellRoom)];
+      const all = (goal: typeof tiny, on: boolean) => Object.fromEntries(Object.keys(goal.room.props).map((key) => [key, on]));
+      const look = () => ({ props: stage.artState().props, particles: stage.artState().fx.active });
+      const flames = () => {
+        const found: string[] = [];
+        stage.scene.traverse((o: { name: string; uuid: string }) => o.name === 'flame' && found.push(o.uuid));
+        return found;
+      };
+      stage.setGoal(GOALS[0]);
+      stage.setProps(all(GOALS[0], true));
+      stage.celebrate({ x: 0, y: 1, z: 0 });
+      const before = look();
+      stage.setGoal(tiny);
+      stage.settleCamera();
+      const entered = look();
+      const bounds = stage.roomBounds();
+      const points = Object.entries<{ view: object[] }>(tiny.room.props).map(([key, { view }]) => [stage.targetPoint(key), stage.project(view[0])]);
+      stage.setProps(all(tiny, true));
+      const on = look().props;
+      stage.celebrate({ x: tiny.room.minX + 0.4, y: 1, z: tiny.room.minZ + 0.4 });
+      for (let i = 0; i < 1800; i++) stage.update(1 / 60);
+      const paper: { x: number; y: number; z: number }[] = stage.effects.confetti.particles.filter((p: { alive: boolean }) => p.alive).map(({ x, y, z }: { x: number; y: number; z: number }) => ({ x, y, z }));
+      stage.setGoal(GOALS[0]);
+      const home = flames();
+      stage.setGoal(GOALS[1]);
+      const sameRoom = flames();
+      stage.setGoal(bell);
+      stage.update(1 / 60);
+      stage.setProps({ bell: true });
+      const rung = look().props;
+      stage.stopRun();
+      stage.render();
+      const reset = look().props;
+      const memory: { geometries: number; textures: number }[] = [];
+      for (let trip = 0; trip < 7; trip++) {
+        for (const goal of [tiny, GOALS[0]]) {
+          stage.setGoal(goal);
+          for (const done of [false, true]) {
+            stage.setProps(all(goal, done), true);
+            stage.render();
+          }
+          memory.push({ ...stage.renderer.info.memory });
+        }
+      }
+      return { before, entered, bounds, points, on, paper, home, sameRoom, rung, reset, memory };
+    },
+    { paths: ['/src/render/Stage.ts', '/src/sim/data/goals.ts', TINY], starter: BALL },
+  );
+  expect(seen.before.props).toEqual({ candle: 'out', grandpa: 'awake', tv: 'on' });
+  expect(seen.before.particles).toBeGreaterThan(0);
+  expect(seen.entered, '들어선 방은 처음 모습').toEqual({ props: { tv: 'off', grandpa: 'sleep', candle: 'lit' }, particles: 0 });
+  expect(seen.bounds.minX).toBeGreaterThanOrEqual(0);
+  expect(seen.bounds.minY).toBeGreaterThanOrEqual(0);
+  expect(seen.bounds.maxX).toBeLessThanOrEqual(1280);
+  expect(seen.bounds.maxY).toBeLessThanOrEqual(720);
+  expect(seen.bounds.maxY - seen.bounds.minY, '카메라가 그 방에 맞춤').toBeGreaterThan(600);
+  for (const [target, view] of seen.points) expect(target).toEqual(view);
+  expect(seen.on).toEqual({ tv: 'on', grandpa: 'awake', candle: 'out' });
+  expect(seen.paper.length).toBeGreaterThan(50);
+  for (const { x, y, z } of seen.paper) expect(Math.abs(x) <= TINY_ROOM.maxX && Math.abs(z) <= TINY_ROOM.maxZ && y >= 0, `${x} ${y} ${z}`).toBe(true);
+  expect(seen.home).toHaveLength(1);
+  expect(seen.sameRoom, '같은 방이면 다시 만들지 않음').toEqual(seen.home);
+  expect([seen.rung, seen.reset]).toEqual([{ tv: 'on' }, { tv: 'off' }]);
+  const [tinyTrips, homeTrips] = [0, 1].map((room) => seen.memory.filter((_, i) => i >= 4 && i % 2 === room));
+  console.log(`ROOM_MEMORY ${JSON.stringify([tinyTrips, homeTrips])}`);
+  expect(tinyTrips).toEqual(Array(5).fill(tinyTrips[0]));
+  expect(homeTrips).toEqual(Array(5).fill(homeTrips[0]));
+  expect(errors).toEqual([]);
+});
+
+test('RD-13 소품이 단추 하나뿐인 작은 방에서도 게임이 끝까지 돈다', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openGame(page);
+  await page.evaluate(
+    async ({ path, starter }) => {
+      const goals = performance.getEntriesByType('resource').find((r) => r.name.includes('/src/sim/data/goals.ts'))?.name ?? '';
+      const [{ GOALS }, { BELL_ROOM: bellRoom, tinyGoal }] = await Promise.all([goals, path].map((url) => import(url)));
+      GOALS[0] = tinyGoal('bell', starter, bellRoom);
+    },
+    { path: TINY, starter: BALL },
+  );
+  await enterBuild(page, 1);
+  const { camera, player } = await settleCamera(page);
+  expect(player.position, 'P1이 그 방의 첫 자리에 섬').toMatchObject({ x: BELL_ROOM.spawns[0].x, z: BELL_ROOM.spawns[0].z });
+  expect(camera.roomBounds?.minX).toBeGreaterThanOrEqual(0);
+  expect(camera.roomBounds?.minY).toBeGreaterThanOrEqual(0);
+  expect(camera.roomBounds?.maxX).toBeLessThanOrEqual(1280);
+  expect(camera.roomBounds?.maxY).toBeLessThanOrEqual(720);
+  await expect(page.locator('.float-label.zzz')).toBeHidden();
+  expect((await diag(page)).art.props, '그 방의 소품만 그림').toEqual({ tv: 'off' });
+  await hold(page, ['KeyW'], 1500);
+  const corner = (await diag(page)).player.position;
+  expect(corner.x, '왼쪽 벽').toBeCloseTo(BELL_ROOM.minX + 0.28, 2);
+  expect(corner.z, '뒷벽').toBeCloseTo(BELL_ROOM.minZ + 0.28, 2);
+  await hold(page, ['Space'], 800);
+  await waitPhase(page, 'result');
+  expect((await diag(page)).run, '단추가 눌림').toMatchObject({ success: true });
+  await expect(page.locator('.float-label.zzz')).toBeHidden();
   expect(errors).toEqual([]);
 });

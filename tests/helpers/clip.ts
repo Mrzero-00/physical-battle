@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import type { Download, Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import type { ClipDiagnostics } from '../../src/game/clipStudio';
-import { ROOM } from '../../src/sim/data/room';
+import { LIVING_ROOM as ROOM } from '../../src/sim/data/livingRoom';
 import { waitFrames } from './pads';
 
 export interface ClipSample {

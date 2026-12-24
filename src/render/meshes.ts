@@ -54,6 +54,14 @@ export function paintedMaterial(): THREE.MeshStandardMaterial {
   return vertexMaterial;
 }
 
+export function disposeOwned(root: THREE.Object3D): void {
+  const shared = new Set<unknown>([...geometries.values(), ...materials.values(), vertexMaterial]);
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const owned of [o.geometry, o.material].flat()) if (!shared.has(owned)) owned.dispose();
+  });
+}
+
 export function ghostMaterial(color: string): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, emissive: color, emissiveIntensity: 0.3 });
 }

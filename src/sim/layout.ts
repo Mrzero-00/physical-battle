@@ -1,7 +1,6 @@
 // 배치 데이터·발자국·쌓기 높이·배치 검증·정규 순서 (빌드 단계, 물리 없음)
 import type { GoalDef } from './data/goals';
 import { PARTS, POSES, partOrderIndex, type PartKind, type PoseKind, type SolidDef } from './data/parts';
-import { FURNITURE, KEEP_OUT, ROOM } from './data/room';
 import { GRID, normRot, rotateYaw, vec, yawCos, yawSin, type Vec3 } from './math';
 
 export interface Placement {
@@ -138,7 +137,7 @@ export interface SolidFilter {
 
 export function collectSolids(goal: GoalDef, layout: Layout, ignore: SolidFilter = {}): Solid[] {
   const solids: Solid[] = [];
-  for (const f of FURNITURE) {
+  for (const f of goal.room.furniture) {
     solids.push({
       source: 'furniture',
       rect: { minX: f.box.min.x, maxX: f.box.max.x, minZ: f.box.min.z, maxZ: f.box.max.z },
@@ -149,7 +148,7 @@ export function collectSolids(goal: GoalDef, layout: Layout, ignore: SolidFilter
       player: null,
     });
   }
-  for (const k of KEEP_OUT) {
+  for (const k of goal.room.keepOut) {
     solids.push({
       source: 'keepout',
       rect: { minX: k.min.x, maxX: k.max.x, minZ: k.min.z, maxZ: k.max.z },
@@ -212,11 +211,12 @@ export function checkSolid(
   ignore: SolidFilter = {},
   floorOnly = false,
 ): PlaceCheck {
+  const { room } = goal;
   const x = gx * GRID;
   const z = gz * GRID;
   const rect = footprint(def, x, z, normRot(rot));
   const base = { x, z, rect, partId: null as number | null };
-  if (rect.minX < ROOM.minX - EPS || rect.maxX > ROOM.maxX + EPS || rect.minZ < ROOM.minZ - EPS || rect.maxZ > ROOM.maxZ + EPS) {
+  if (rect.minX < room.minX - EPS || rect.maxX > room.maxX + EPS || rect.minZ < room.minZ - EPS || rect.maxZ > room.maxZ + EPS) {
     return { ...base, ok: false, y: 0, problem: 'bounds' };
   }
   const solids = collectSolids(goal, layout, ignore);
@@ -232,7 +232,7 @@ export function checkSolid(
     const problem: PlaceProblem = blocker.source === 'part' ? 'part' : blocker.source === 'body' ? 'body' : 'blocked';
     return { ...base, ok: false, y, problem, partId: blocker.partId };
   }
-  if (y > ROOM.maxBase + EPS || maxY > ROOM.maxTop + EPS) return { ...base, ok: false, y, problem: 'height' };
+  if (y > room.maxBase + EPS || maxY > room.maxTop + EPS) return { ...base, ok: false, y, problem: 'height' };
   return { ...base, ok: true, y, problem: null };
 }
 

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { obstaclesFor } from '../../src/game/characters';
 import { GOALS, type GoalDef } from '../../src/sim/data/goals';
-import { PROPS, ROOM } from '../../src/sim/data/room';
+import { LIVING_ROOM as ROOM } from '../../src/sim/data/livingRoom';
 import type { Layout } from '../../src/sim/layout';
 import type { Vec3 } from '../../src/sim/math';
 import { rotToward, type NudgeRecord } from '../../src/sim/nudge';
@@ -17,7 +17,8 @@ const TRIES = 24;
 const STAND = 0.7;
 const JUMP_STAND = 0.5;
 const PLAYER_RADIUS = 0.28;
-const TARGETS = { candle: PROPS.candle.base, grandpa: PROPS.grandpa.center, tv_button: { x: -4.2, y: 0.2, z: 1.5 } };
+const { props: PROPS } = ROOM;
+const TARGETS: Record<string, Vec3> = { candle: PROPS.candle.base, grandpa: PROPS.grandpa.center, tv_button: { x: -4.2, y: 0.2, z: 1.5 } };
 
 interface Tally {
   tries: number;

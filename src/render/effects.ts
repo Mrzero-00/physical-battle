@@ -1,6 +1,6 @@
 // 연출 입자 (성공 색종이·충돌 먼지·입김, InstancedMesh 풀)
 import * as THREE from 'three';
-import { FURNITURE, ROOM } from '../sim/data/room';
+import type { RoomDef } from '../sim/data/room';
 import type { Vec3 } from '../sim/math';
 import { createSeededRandom } from '../utils/random';
 import { FX_COLORS, PROP_COLORS } from './palette';
@@ -37,10 +37,10 @@ function emptyParticle(): Particle {
 
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
-export function landingHeight(x: number, z: number, from: number): number | null {
-  if (x > ROOM.maxX || z > ROOM.maxZ) return null;
+export function landingHeight(x: number, z: number, from: number, room: RoomDef): number | null {
+  if (x > room.maxX || z > room.maxZ) return null;
   let top = 0;
-  for (const f of FURNITURE) {
+  for (const f of room.furniture) {
     const { min, max } = f.box;
     if (x >= min.x && x <= max.x && z >= min.z && z <= max.z && max.y <= from && max.y > top) top = max.y;
   }
@@ -124,7 +124,7 @@ export class Effects {
   enabled = true;
   private readonly random = createSeededRandom(20261223);
 
-  constructor() {
+  constructor(public room: RoomDef) {
     this.confetti = new Pool(new THREE.PlaneGeometry(0.075, 0.05), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), CONFETTI_CAPACITY);
     this.dust = new Pool(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }), DUST_CAPACITY);
     this.group.add(this.confetti.mesh, this.dust.mesh);
@@ -231,12 +231,12 @@ export class Effects {
         p.vz *= drag;
         p.vy = p.vy * Math.exp(-dt * 0.6) - 4.2 * dt;
         const from = p.y;
-        p.x = Math.max(ROOM.minX + 0.05, p.x + (p.vx + Math.sin(p.age * 5 + p.flutter) * 0.25) * dt);
+        p.x = Math.max(this.room.minX + 0.05, p.x + (p.vx + Math.sin(p.age * 5 + p.flutter) * 0.25) * dt);
         p.y += Math.max(p.vy, -FALL_SPEED) * dt;
-        p.z = Math.max(ROOM.minZ + 0.05, p.z + (p.vz + Math.cos(p.age * 4 + p.flutter) * 0.25) * dt);
+        p.z = Math.max(this.room.minZ + 0.05, p.z + (p.vz + Math.cos(p.age * 4 + p.flutter) * 0.25) * dt);
         p.rx += p.spin * dt;
         p.ry += p.spin * 0.6 * dt;
-        const ground = landingHeight(p.x, p.z, from);
+        const ground = landingHeight(p.x, p.z, from, this.room);
         if (ground !== null && p.y <= ground + PAPER_GAP) {
           p.y = ground + PAPER_GAP + (i % 7) * 0.0008;
           p.landed = true;

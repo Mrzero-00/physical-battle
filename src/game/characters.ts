@@ -1,6 +1,6 @@
 // 콩 캐릭터 이동 (카메라 기준 방향, 벽·가구 충돌, 바라보는 방향)
 import type { GoalDef } from '../sim/data/goals';
-import { FURNITURE, ROOM, SPAWNS } from '../sim/data/room';
+import type { RoomDef } from '../sim/data/room';
 import { footprint, type Rect } from '../sim/layout';
 import type { PlayerIntent } from '../input/Input';
 
@@ -17,13 +17,13 @@ export interface Character {
   walk: number;
 }
 
-export function spawnCharacter(index: number): Character {
-  const s = SPAWNS[index];
+export function spawnCharacter(index: number, room: RoomDef): Character {
+  const s = room.spawns[index];
   return { index, x: s.x, z: s.z, fx: -SQRT1_2, fz: -SQRT1_2, walk: 0 };
 }
 
 export function obstaclesFor(goal: GoalDef): Rect[] {
-  const rects: Rect[] = FURNITURE.filter((f) => f.box.min.y < 0.3).map((f) => ({ minX: f.box.min.x, maxX: f.box.max.x, minZ: f.box.min.z, maxZ: f.box.max.z }));
+  const rects: Rect[] = goal.room.furniture.filter((f) => f.box.min.y < 0.3).map((f) => ({ minX: f.box.min.x, maxX: f.box.max.x, minZ: f.box.min.z, maxZ: f.box.max.z }));
   for (const fx of goal.fixtures) rects.push(footprint(fx, fx.position.x, fx.position.z, fx.rot));
   return rects;
 }
@@ -56,7 +56,7 @@ function pushOut(c: Character, r: Rect): void {
   else c.z = r.maxZ + RADIUS;
 }
 
-export function moveCharacter(c: Character, intent: PlayerIntent, dt: number, obstacles: Rect[]): boolean {
+export function moveCharacter(c: Character, intent: PlayerIntent, dt: number, obstacles: Rect[], room: RoomDef): boolean {
   const dir = screenToWorld(intent.moveX, intent.moveY);
   const len = Math.sqrt(dir.x * dir.x + dir.z * dir.z);
   if (len < 0.05) return false;
@@ -65,8 +65,8 @@ export function moveCharacter(c: Character, intent: PlayerIntent, dt: number, ob
   c.x += dir.x * MOVE_SPEED * dt;
   c.z += dir.z * MOVE_SPEED * dt;
   for (const r of obstacles) pushOut(c, r);
-  c.x = Math.max(ROOM.minX + RADIUS, Math.min(ROOM.maxX - RADIUS, c.x));
-  c.z = Math.max(ROOM.minZ + RADIUS, Math.min(ROOM.maxZ - RADIUS, c.z));
+  c.x = Math.max(room.minX + RADIUS, Math.min(room.maxX - RADIUS, c.x));
+  c.z = Math.max(room.minZ + RADIUS, Math.min(room.maxZ - RADIUS, c.z));
   c.walk += dt * 10;
   return true;
 }

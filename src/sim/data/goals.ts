@@ -1,10 +1,10 @@
-// 목표 데이터 (시작 물체·고정 소품·판정 대상·부품 예산·별 조건)
+// 목표 데이터 (방·시작 물체·고정 소품·판정 대상·부품 예산·별 조건)
 import { type Vec3, vec } from '../math';
+import { LIVING_ROOM } from './livingRoom';
 import type { PartKind, ShapeDef } from './parts';
+import type { RoomDef } from './room';
 
 export type GoalId = 'candle_out' | 'wake_grandpa' | 'tv_on';
-
-export type TargetProp = 'candle' | 'grandpa' | 'tv_button';
 
 export type BonusRule =
   | { type: 'bodyInChain'; label: string }
@@ -35,7 +35,8 @@ export interface GoalDef {
   title: string;
   description: string;
   hint: string;
-  target: TargetProp;
+  room: RoomDef;
+  target: string;
   starter: StarterDef;
   fixtures: FixtureDef[];
   budget: Partial<Record<PartKind, number>>;
@@ -51,6 +52,7 @@ export const GOALS: GoalDef[] = [
     title: '촛불 끄기',
     description: '책장 위 볼링공으로 시작해서 사이드 테이블의 촛불을 꺼 주세요.',
     hint: '선풍기 바람, 부딪히기, 쓰러뜨리기 — 방법은 자유예요.',
+    room: LIVING_ROOM,
     target: 'candle',
     starter: { kind: 'bowling_ball', position: vec(-4.75, 2.0, -2.0), rot: 0, velocity: vec(1.6, 0, 0) },
     fixtures: [],
@@ -65,6 +67,7 @@ export const GOALS: GoalDef[] = [
     title: '할아버지 깨우기',
     description: '커피 테이블 위 장난감 자동차로 시작해서 안락의자의 할아버지를 깨워 주세요.',
     hint: '삑 오리, 높은 곳에서 떨어지는 물건, 아니면 직접 툭!',
+    room: LIVING_ROOM,
     target: 'grandpa',
     starter: { kind: 'toy_car', position: vec(0, 0.5, -0.5), rot: 18, velocity: null },
     fixtures: [],
@@ -79,6 +82,7 @@ export const GOALS: GoalDef[] = [
     title: 'TV 켜기',
     description: '미끄럼틀의 공으로 시작해서 TV 받침의 빨간 버튼을 눌러 주세요.',
     hint: '공이 그냥 굴러가면 버튼을 비껴가요. 방향을 바꿔 보세요.',
+    room: LIVING_ROOM,
     target: 'tv_button',
     starter: { kind: 'bowling_ball', position: vec(4.7, 0.86, 2.75), rot: 0, velocity: vec(-0.5, 0, 0) },
     fixtures: [

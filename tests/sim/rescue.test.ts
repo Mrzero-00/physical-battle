@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { obstaclesFor } from '../../src/game/characters';
 import { GOALS } from '../../src/sim/data/goals';
-import { ROOM } from '../../src/sim/data/room';
+import { LIVING_ROOM as ROOM } from '../../src/sim/data/livingRoom';
 import { NUDGE_KINDS } from '../../src/sim/nudge';
 import { loadRapier } from '../../src/sim/rapier';
 import { RunSim, simulate } from '../../src/sim/run';

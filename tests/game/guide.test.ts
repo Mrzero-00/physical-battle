@@ -448,7 +448,7 @@ test('GD-2 굳을 자리가 있는지가 실제로 굳는지와 같다', () => {
     for (let x = -4.4; x <= 4.4; x += 0.4) {
       for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const build = new BuildState(goal, 1);
-        const c = { ...spawnCharacter(0), x, z, fx, fz };
+        const c = { ...spawnCharacter(0, goal.room), x, z, fx, fz };
         build.players[0].kind = 'domino_set';
         build.updateGhost(0, c);
         build.act(0);
@@ -467,7 +467,7 @@ test('GD-2 굳을 자리가 있는지가 실제로 굳는지와 같다', () => {
 
 test('GD-2 굳을 자리를 잴 때는 내 몸만 빼고 본다', () => {
   const build = new BuildState(GOALS[0], 2);
-  const [first, second] = [0, 1].map((index) => ({ ...spawnCharacter(index), x: 0, z: 1.5, fx: 1, fz: 0 }));
+  const [first, second] = [0, 1].map((index) => ({ ...spawnCharacter(index, GOALS[0].room), x: 0, z: 1.5, fx: 1, fz: 0 }));
   expect([build.canFreeze(1, second), build.freeze(0, first).feedback]).toEqual([true, 'freeze']);
   expect([build.canFreeze(1, second), build.freeze(1, second).feedback], '남이 굳은 자리').toEqual([false, 'reject']);
   second.x = 2;
@@ -482,7 +482,7 @@ test('GD-3 풀릴 때까지 남은 누름 수가 실제로 누르는 수와 같�
   for (const [x, z] of spots) {
     for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const build = new BuildState(goal, 1);
-      const c = { ...spawnCharacter(0), x, z, fx, fz };
+      const c = { ...spawnCharacter(0, goal.room), x, z, fx, fz };
       expect(build.pressesToRelease(0, c)).toBe(0);
       while (build.freeze(0, c).feedback === 'freeze') {
         const expected = build.pressesToRelease(0, c);

@@ -1,12 +1,13 @@
 // 구경 자리 테스트 (부품·가구·굳은 몸·서로와 겹치지 않고, 비어 있으면 원래 자리)
 import { describe, expect, test } from 'vitest';
-import { SPECTATOR_HOMES, spectatorRect, spectatorSpots } from '../../src/game/spectators';
+import { spectatorRect, spectatorSpots } from '../../src/game/spectators';
 import { GOALS } from '../../src/sim/data/goals';
-import { ROOM } from '../../src/sim/data/room';
+import { LIVING_ROOM as ROOM } from '../../src/sim/data/livingRoom';
 import { collectSolids, emptyLayout, rectsOverlap, type Layout } from '../../src/sim/layout';
 import { ART_STRESS } from '../fixtures/art-stress';
 import { M1_SOLUTIONS } from '../fixtures/m1-solutions';
 
+const { spectatorHomes: SPECTATOR_HOMES } = ROOM;
 const FULL: Layout = { placements: ART_STRESS.placements, bodies: [] };
 
 function expectClear(goalIndex: number, layout: Layout): void {

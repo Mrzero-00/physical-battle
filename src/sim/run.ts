@@ -1,8 +1,8 @@
 // 작동 단계 물리 시뮬레이션 (결정론 스텝·장치·원인 기반 연쇄 추적·개입·판정·별·해시)
 import type { Collider, ColliderDesc, RigidBody, World } from '@dimforge/rapier3d-deterministic-compat';
-import type { GoalDef, GoalId, TargetProp } from './data/goals';
+import type { GoalDef, GoalId } from './data/goals';
 import { DEVICE_BEHAVIORS, LAUNCH, MOTOR, PARTS, POSES, RUNNER, RUN_SECONDS, SQUEAK_COOLDOWN, WIND, type Behavior, type BodyDef, type ShapeDef, type SolidDef } from './data/parts';
-import { FURNITURE, NOISE_RADIUS, PROPS, ROOM, type Box3 } from './data/room';
+import { NOISE_RADIUS, type Box3, type ButtonDef, type FlameDef, type RoomDef, type SleeperDef } from './data/room';
 import { fnv1a, quantize } from './hash';
 import { canonicalPlacements, gridPosition, type Layout } from './layout';
 import { add, dot, length, mulQuat, normRot, rollQuat, rotateByQuat, rotateYaw, scale, vec, yawQuat, type Quat, type Vec3 } from './math';
@@ -92,14 +92,10 @@ export type SimEvent =
   | { type: 'meow'; entity: number; position: Vec3 }
   | { type: 'nudge'; nudge: NudgeRecord }
   | { type: 'foul'; position: Vec3 }
-  | { type: 'prop'; prop: TargetProp; reason: JudgeReason; position: Vec3 }
+  | { type: 'prop'; prop: string; reason: JudgeReason; position: Vec3 }
   | { type: 'goal'; goal: GoalId; reason: JudgeReason; position: Vec3 };
 
-export interface PropState {
-  candle: boolean;
-  grandpa: boolean;
-  tv_button: boolean;
-}
+export type PropState = Record<string, boolean>;
 
 export interface RunOutcome {
   goal: GoalId;
@@ -138,6 +134,13 @@ interface Noise {
   person: boolean;
 }
 
+interface Flame {
+  def: FlameDef;
+  entity: SimEntity;
+  windTicks: number;
+  touched: boolean;
+}
+
 interface DynamicRef {
   entity: number;
   body: RigidBody;
@@ -149,6 +152,10 @@ export function bodyPose(def: Pick<BodyDef, 'offset' | 'roll'>, origin: Vec3, ro
   let rotation = yawQuat(rot);
   if (def.roll) rotation = mulQuat(rotation, rollQuat(def.roll));
   return { position: add(origin, rotateYaw(def.offset, rot)), rotation };
+}
+
+export function freshProps(room: RoomDef): PropState {
+  return Object.fromEntries(Object.keys(room.props).map((key) => [key, false]));
 }
 
 function boxCenter(b: Box3): Vec3 {
@@ -171,7 +178,7 @@ export class RunSim {
   readonly world: World;
   readonly entities: SimEntity[] = [];
   readonly chain: ChainStep[] = [];
-  readonly props: PropState = { candle: false, grandpa: false, tv_button: false };
+  readonly props: PropState;
   tick = 0;
   successTick: number | null = null;
   reason: JudgeReason | null = null;
@@ -184,9 +191,8 @@ export class RunSim {
   private readonly sensors: SensorRef[] = [];
   private readonly dynamics: DynamicRef[] = [];
   private readonly launchCooldown = new Map<number, number>();
-  private candle!: SimEntity;
-  private windTicks = 0;
-  private candleTouched = false;
+  private readonly flames = new Map<string, Flame>();
+  private readonly sleepers = new Map<string, SleeperDef>();
   private lastActivation = 0;
   private quietTicks = 0;
   private maxTick = MAX_TICKS;
@@ -200,6 +206,7 @@ export class RunSim {
     readonly layout: Layout,
     private readonly options: RunOptions = {},
   ) {
+    this.props = freshProps(goal.room);
     this.pending = (options.nudges ?? []).map((n) => ({ ...n }));
     this.world = new R.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = 1 / TICK_RATE;
@@ -238,7 +245,7 @@ export class RunSim {
     this.activateTouched(events);
     this.detectImpacts(events);
     this.startleRunners(events);
-    this.checkCandleTilt(events);
+    this.checkTilt(events);
     this.checkEnd();
     return events;
   }
@@ -503,7 +510,7 @@ export class RunSim {
 
   private buildRoom(): void {
     const room = this.newEntity({ role: 'room', key: 'room', kind: 'room', label: '방' });
-    const { minX, maxX, minZ, maxZ, ceiling } = ROOM;
+    const { minX, maxX, minZ, maxZ, ceiling, furniture } = this.goal.room;
     const t = 0.5;
     this.fixedBox(room, { min: vec(minX - 1, -t, minZ - 1), max: vec(maxX + 1, 0, maxZ + 1) }, 0.6);
     this.fixedBox(room, { min: vec(minX - 1, 0, minZ - t), max: vec(maxX + 1, ceiling, minZ) });
@@ -511,47 +518,49 @@ export class RunSim {
     this.fixedBox(room, { min: vec(minX - t, 0, minZ - 1), max: vec(minX, ceiling, maxZ + 1) });
     this.fixedBox(room, { min: vec(maxX, 0, minZ - 1), max: vec(maxX + t, ceiling, maxZ + 1) });
     this.fixedBox(room, { min: vec(minX - 1, ceiling, minZ - 1), max: vec(maxX + 1, ceiling + t, maxZ + 1) });
-    for (const f of FURNITURE) this.fixedBox(room, f.box);
+    for (const f of furniture) this.fixedBox(room, f.box);
   }
 
   private buildProps(): void {
-    const c = PROPS.candle;
-    this.candle = this.newEntity({ role: 'prop', key: 'candle', kind: 'candle', label: '촛불', icon: '🕯️', color: '#fff4d6', origin: c.base });
+    for (const [key, def] of Object.entries(this.goal.room.props)) {
+      if (def.kind === 'flame') this.buildFlame(key, def);
+      else if (def.kind === 'sleeper') this.buildSleeper(key, def);
+      else this.buildButton(key, def);
+    }
+  }
+
+  private buildFlame(key: string, def: FlameDef): void {
+    const { base, radius, halfHeight, label, kind } = def;
+    const entity = this.newEntity({ role: 'prop', key, kind, label, origin: base });
     const body = this.addBody(
-      this.candle,
-      {
-        role: 'candle',
-        motion: 'dynamic',
-        offset: vec(0, c.halfHeight, 0),
-        shapes: [{ type: 'cylinder', radius: c.radius, halfHeight: c.halfHeight }],
-        density: 90,
-        friction: 0.6,
-        restitution: 0.05,
-      },
-      c.base,
+      entity,
+      { role: key, motion: 'dynamic', offset: vec(0, halfHeight, 0), shapes: [{ type: 'cylinder', radius, halfHeight }], density: 90, friction: 0.6, restitution: 0.05 },
+      base,
       0,
     );
-    const flame = this.world.createCollider(
-      this.R.ColliderDesc.ball(0.1).setTranslation(0, c.halfHeight + 0.08, 0).setSensor(true).setDensity(0),
-      body,
-    );
-    this.register(flame, this.candle);
-    this.sensors.push({ entity: this.candle.index, role: 'flame', collider: flame });
+    const flame = this.world.createCollider(this.R.ColliderDesc.ball(0.1).setTranslation(0, halfHeight + 0.08, 0).setSensor(true).setDensity(0), body);
+    this.register(flame, entity);
+    this.sensors.push({ entity: entity.index, role: 'flame', collider: flame });
+    this.flames.set(key, { def, entity, windTicks: 0, touched: false });
+  }
 
-    const g = PROPS.grandpa;
-    const grandpa = this.newEntity({ role: 'prop', key: 'grandpa', kind: 'grandpa', label: '할아버지', icon: '👴', color: '#d9c7a7', origin: g.center });
-    const gBody = this.world.createRigidBody(this.R.RigidBodyDesc.fixed().setTranslation(g.center.x, g.center.y, g.center.z));
-    this.register(this.world.createCollider(this.R.ColliderDesc.capsule(g.halfHeight, g.radius).setFriction(0.6), gBody), grandpa);
+  private buildSleeper(key: string, def: SleeperDef): void {
+    const { center, radius, halfHeight, label, kind } = def;
+    const entity = this.newEntity({ role: 'prop', key, kind, label, origin: center });
+    const body = this.world.createRigidBody(this.R.RigidBodyDesc.fixed().setTranslation(center.x, center.y, center.z));
+    this.register(this.world.createCollider(this.R.ColliderDesc.capsule(halfHeight, radius).setFriction(0.6), body), entity);
+    this.sleepers.set(key, def);
+  }
 
-    const tvb = PROPS.tvButton;
-    const tv = this.newEntity({ role: 'prop', key: 'tv_button', kind: 'tv_button', label: 'TV 버튼', icon: '📺', color: '#e63946', origin: boxCenter(tvb.button) });
-    this.fixedBox(tv, tvb.button, 0.5);
-    const sc = boxCenter(tvb.sensor);
-    const sh = boxHalf(tvb.sensor);
-    const sBody = this.world.createRigidBody(this.R.RigidBodyDesc.fixed().setTranslation(sc.x, sc.y, sc.z));
-    const sensor = this.world.createCollider(this.R.ColliderDesc.cuboid(sh.x, sh.y, sh.z).setSensor(true), sBody);
-    this.register(sensor, tv);
-    this.sensors.push({ entity: tv.index, role: 'button', collider: sensor });
+  private buildButton(key: string, def: ButtonDef): void {
+    const entity = this.newEntity({ role: 'prop', key, kind: def.kind, label: def.label, origin: boxCenter(def.button) });
+    this.fixedBox(entity, def.button, 0.5);
+    const c = boxCenter(def.sensor);
+    const h = boxHalf(def.sensor);
+    const body = this.world.createRigidBody(this.R.RigidBodyDesc.fixed().setTranslation(c.x, c.y, c.z));
+    const sensor = this.world.createCollider(this.R.ColliderDesc.cuboid(h.x, h.y, h.z).setSensor(true), body);
+    this.register(sensor, entity);
+    this.sensors.push({ entity: entity.index, role: 'button', collider: sensor });
   }
 
   private buildFixtures(): void {
@@ -650,14 +659,15 @@ export class RunSim {
       d.body.applyImpulse(scale(dir, WIND.impulse * (1 - along / WIND.range)), true);
       this.touch(d.entity, fan.index);
     }
-    if (this.props.candle) return;
-    const flame = this.flamePosition();
-    const rel = vec(flame.x - origin.x, flame.y - origin.y, flame.z - origin.z);
-    const along = dot(rel, dir);
-    const dist = length(rel);
-    if (along > 0 && along < WIND.range && dist > 0 && along / dist >= WIND.cosHalfAngle) {
-      this.windTicks += 1;
-      if (this.windTicks >= WIND.ticksToBlowOut) this.setProp('candle', 'wind', events);
+    for (const [key, f] of this.flames) {
+      if (this.props[key]) continue;
+      const flame = this.flamePosition(f);
+      const rel = vec(flame.x - origin.x, flame.y - origin.y, flame.z - origin.z);
+      const along = dot(rel, dir);
+      const dist = length(rel);
+      if (along <= 0 || along >= WIND.range || dist <= 0 || along / dist < WIND.cosHalfAngle) continue;
+      f.windTicks += 1;
+      if (f.windTicks >= WIND.ticksToBlowOut) this.setProp(key, 'wind', events);
     }
   }
 
@@ -707,9 +717,9 @@ export class RunSim {
     events.push({ type: 'meow', entity: cat.index, position });
   }
 
-  private flamePosition(): Vec3 {
-    const body = this.candle.bodies[0].body;
-    const offset = rotateByQuat(vec(0, PROPS.candle.halfHeight + 0.08, 0), body.rotation());
+  private flamePosition({ def, entity }: Flame): Vec3 {
+    const { body } = entity.bodies[0];
+    const offset = rotateByQuat(vec(0, def.halfHeight + 0.08, 0), body.rotation());
     return add(toVec(body.translation()), offset);
   }
 
@@ -751,9 +761,9 @@ export class RunSim {
             this.touch(hit.owner, se.index);
           }
         } else if (s.role === 'flame') {
-          this.setProp('candle', 'flame', events);
+          this.setProp(se.key, 'flame', events);
         } else if (s.role === 'button') {
-          if (speedSq(body.linvel()) >= BUTTON_SPEED * BUTTON_SPEED) this.setProp('tv_button', 'button', events);
+          if (speedSq(body.linvel()) >= BUTTON_SPEED * BUTTON_SPEED) this.setProp(se.key, 'button', events);
         }
       }
     }
@@ -786,8 +796,9 @@ export class RunSim {
     for (const p of pending) {
       const t = this.entities[p.target];
       if (t.role === 'prop') {
-        if (t.key === 'candle') this.candleTouched = true;
-        else if (t.key === 'grandpa' && p.moving) this.setProp('grandpa', 'touch', events);
+        const flame = this.flames.get(t.key);
+        if (flame) flame.touched = true;
+        else if (p.moving && this.sleepers.has(t.key)) this.setProp(t.key, 'touch', events);
         continue;
       }
       if (t.behavior === 'runner' && p.moving) this.noises.push({ position: toVec(p.body.translation()), range: Infinity, by: p.by, person: false });
@@ -803,7 +814,8 @@ export class RunSim {
   private touch(target: number, by: number): void {
     const t = this.entities[target];
     if (t.role === 'prop') {
-      if (t.key === 'candle') this.candleTouched = true;
+      const flame = this.flames.get(t.key);
+      if (flame) flame.touched = true;
       return;
     }
     if (!t.trackable || t.active) return;
@@ -849,15 +861,16 @@ export class RunSim {
     const position = this.entityPosition(e);
     events.push({ type: 'squeak', entity: e.index, position });
     this.noises.push({ position, range: RUNNER.squeakRange, by: e.index, person: false });
-    if (this.nearHead(position)) this.setProp('grandpa', 'squeak', events);
+    this.wakeNear(position, 'squeak', events);
   }
 
-  private nearHead(position: Vec3): boolean {
-    const h = PROPS.grandpa.head;
-    const dx = position.x - h.x;
-    const dy = position.y - h.y;
-    const dz = position.z - h.z;
-    return dx * dx + dy * dy + dz * dz <= NOISE_RADIUS * NOISE_RADIUS;
+  private wakeNear(position: Vec3, reason: JudgeReason, events: SimEvent[]): void {
+    for (const [key, { head }] of this.sleepers) {
+      const dx = position.x - head.x;
+      const dy = position.y - head.y;
+      const dz = position.z - head.z;
+      if (dx * dx + dy * dy + dz * dz <= NOISE_RADIUS * NOISE_RADIUS) this.setProp(key, reason, events);
+    }
   }
 
   private detectImpacts(events: SimEvent[]): void {
@@ -875,23 +888,30 @@ export class RunSim {
       events.push({ type: 'impact', entity: d.entity, position, strength: Math.min(1, dv / 6) });
       if (!e.active) continue;
       if (dv >= RUNNER.crashSpeed) this.noises.push({ position, range: RUNNER.crashRange, by: d.entity, person: false });
-      if (d.mass >= IMPACT_MIN_MASS && prev.y <= -IMPACT_FALL_SPEED && dy >= 2.0 && this.nearHead(position)) {
-        this.setProp('grandpa', 'impact', events);
-      }
+      if (d.mass >= IMPACT_MIN_MASS && prev.y <= -IMPACT_FALL_SPEED && dy >= 2.0) this.wakeNear(position, 'impact', events);
       if (e.behavior === 'squeaker' && this.tick - e.lastSqueak > SQUEAK_COOLDOWN) this.squeak(e, events);
     }
   }
 
-  private checkCandleTilt(events: SimEvent[]): void {
-    if (this.props.candle || !this.candleTouched) return;
-    const up = rotateByQuat(vec(0, 1, 0), this.candle.bodies[0].body.rotation());
-    if (up.y < 0.7071) this.setProp('candle', 'tilt', events);
+  private checkTilt(events: SimEvent[]): void {
+    for (const [key, { entity, touched }] of this.flames) {
+      if (this.props[key] || !touched) continue;
+      const up = rotateByQuat(vec(0, 1, 0), entity.bodies[0].body.rotation());
+      if (up.y < 0.7071) this.setProp(key, 'tilt', events);
+    }
   }
 
-  private setProp(prop: TargetProp, reason: JudgeReason, events: SimEvent[]): void {
+  private propSpot(key: string): Vec3 {
+    const def = this.goal.room.props[key];
+    if (def.kind === 'sleeper') return def.head;
+    if (def.kind === 'button') return boxCenter(def.button);
+    const flame = this.flames.get(key);
+    return flame ? this.flamePosition(flame) : def.base;
+  }
+
+  private setProp(prop: string, reason: JudgeReason, events: SimEvent[]): void {
     if (this.props[prop]) return;
-    const position =
-      prop === 'candle' ? this.flamePosition() : prop === 'grandpa' ? PROPS.grandpa.head : boxCenter(PROPS.tvButton.button);
+    const position = this.propSpot(prop);
     if (prop === this.goal.target && this.nudges.length > 0 && this.stages === 0) {
       if (!this.fouled) events.push({ type: 'foul', position });
       this.fouled = true;

@@ -3,13 +3,14 @@ import { describe, expect, test } from 'vitest';
 import { BuildState } from '../../src/game/build';
 import { spawnCharacter } from '../../src/game/characters';
 import { MAX_PLAYERS } from '../../src/game/party';
-import { SPECTATOR_HOMES, TITLE_SPOTS, spectatorRect } from '../../src/game/spectators';
+import { spectatorRect } from '../../src/game/spectators';
 import { PLAYER_COLORS } from '../../src/render/palette';
 import { GOALS } from '../../src/sim/data/goals';
-import { ROOM, SPAWNS } from '../../src/sim/data/room';
+import { LIVING_ROOM as ROOM } from '../../src/sim/data/livingRoom';
 import { collectSolids, emptyLayout, rectsOverlap } from '../../src/sim/layout';
 import type { Vec3 } from '../../src/sim/math';
 
+const { spawns: SPAWNS, titleSpots: TITLE_SPOTS, spectatorHomes: SPECTATOR_HOMES } = ROOM;
 const players = Array.from({ length: MAX_PLAYERS }, (_, i) => i);
 
 function expectClear(name: string, spots: Vec3[]): void {
@@ -36,7 +37,7 @@ describe('PT-7 서는 자리', () => {
   test('PT-7 세 목표 모두 네 명이 시작 위치에서 같은 프레임에 놓으면 부품 4개가 놓인다', () => {
     for (const goal of GOALS) {
       const build = new BuildState(goal, MAX_PLAYERS);
-      const characters = players.map(spawnCharacter);
+      const characters = players.map((i) => spawnCharacter(i, goal.room));
       for (const i of players) build.updateGhost(i, characters[i]);
       expect(players.map((i) => build.act(i)), goal.id).toEqual(['place', 'place', 'place', 'place']);
       expect(build.layout.placements, goal.id).toHaveLength(MAX_PLAYERS);

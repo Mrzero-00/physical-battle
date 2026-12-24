@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { GOALS, type GoalDef, type StarterDef } from '../../src/sim/data/goals';
 import { PARTS, PART_ORDER, RUNNER } from '../../src/sim/data/parts';
-import { ROOM } from '../../src/sim/data/room';
+import { LIVING_ROOM as ROOM } from '../../src/sim/data/livingRoom';
 import type { Layout } from '../../src/sim/layout';
 import { rotateByQuat, vec, type Vec3 } from '../../src/sim/math';
 import type { NudgeKind } from '../../src/sim/nudge';

@@ -5,10 +5,12 @@ import { describe, expect, test } from 'vitest';
 import { bodyGroup, fixtureGroup, fixtureStyle, partStyle, poseStyle } from '../../src/render/meshes';
 import { buildCandle, buildGrandpa, furniturePieces, roomShellGeometry } from '../../src/render/room';
 import { GOALS } from '../../src/sim/data/goals';
+import { LIVING_ROOM as ROOM } from '../../src/sim/data/livingRoom';
 import { PARTS, PART_ORDER, POSES, POSE_ORDER, type BodyDef } from '../../src/sim/data/parts';
-import { FURNITURE, FURNITURE_GROUPS, PROPS, ROOM } from '../../src/sim/data/room';
+import { FURNITURE_GROUPS } from '../../src/sim/data/room';
 import { colliderBounds, distinctNormals, firstHitY, visibleBounds } from './helpers';
 
+const { furniture: FURNITURE, props: PROPS } = ROOM;
 const chute = GOALS.flatMap((g) => g.fixtures)[0];
 
 interface Case {
@@ -49,7 +51,7 @@ describe('AP-7 둥근 형태', () => {
 
   test('AP-7 몸체·가구·미끄럼틀은 서로 다른 법선 방향이 20개 이상이다', () => {
     for (const c of cases()) expect(distinctNormals(solidMesh(c.group).geometry), c.name).toBeGreaterThanOrEqual(20);
-    for (const f of furniturePieces()) expect(distinctNormals(f.geometry), f.id).toBeGreaterThanOrEqual(20);
+    for (const f of furniturePieces(ROOM)) expect(distinctNormals(f.geometry), f.id).toBeGreaterThanOrEqual(20);
     expect(distinctNormals(solidMesh(fixtureGroup(chute.id, chute.shape)).geometry), 'chute').toBeGreaterThanOrEqual(20);
   });
 });
@@ -92,7 +94,7 @@ describe('AP-8 보이는 모양 = 충돌 모양', () => {
   });
 
   test('AP-8c 쌓을 수 있는 가구 윗면은 충돌 윗면의 −0.02~+0.01이다', () => {
-    const pieces = furniturePieces();
+    const pieces = furniturePieces(ROOM);
     for (const f of FURNITURE.filter((x) => x.surface)) {
       const piece = pieces.find((p) => p.id === f.id);
       if (!piece) throw new Error(f.id);
@@ -113,7 +115,7 @@ describe('AP-8 보이는 모양 = 충돌 모양', () => {
   });
 
   test('AP-8d 가구 그룹 옆면은 y 0.15에서 막혀 있고 충돌 면과 ±0.06 안이다', () => {
-    const pieces = furniturePieces();
+    const pieces = furniturePieces(ROOM);
     for (const { group } of FURNITURE_GROUPS) {
       const boxes = FURNITURE.filter((f) => f.group === group).map((f) => f.box);
       const root = new THREE.Group();
@@ -150,14 +152,14 @@ describe('AP-8 보이는 모양 = 충돌 모양', () => {
       new THREE.Vector3(c.base.x - c.radius, c.base.y, c.base.z - c.radius),
       new THREE.Vector3(c.base.x + c.radius, c.base.y + c.halfHeight * 2, c.base.z + c.radius),
     ).expandByScalar(0.2);
-    const grandpa = visibleBounds(buildGrandpa().root);
-    const candle = visibleBounds(buildCandle().root);
+    const grandpa = visibleBounds(buildGrandpa(PROPS.grandpa).root);
+    const candle = visibleBounds(buildCandle(PROPS.candle).root);
     expect(gBounds.containsBox(grandpa), JSON.stringify(grandpa)).toBe(true);
     expect(cBounds.containsBox(candle), JSON.stringify(candle)).toBe(true);
   });
 
   test('AP-8f 방 메시 경계는 방 꼭짓점 경계 +0.05 안이다', () => {
-    const b = visibleBounds(meshOf(roomShellGeometry()));
+    const b = visibleBounds(meshOf(roomShellGeometry(ROOM)));
     const m = 0.05;
     expect(b.min.x).toBeGreaterThanOrEqual(ROOM.minX - 0.15 - m);
     expect(b.max.x).toBeLessThanOrEqual(ROOM.maxX + m);

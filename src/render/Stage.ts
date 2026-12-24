@@ -1,19 +1,19 @@
-// 거실 디오라마 장면 (카메라·조명·방·소품·배치·고스트·시작 물체의 길·캐릭터·이름표 위치·연출·작동 동기화)
+// 디오라마 장면 (카메라·조명·방 바꾸기·소품·배치·고스트·시작 물체의 길·캐릭터·이름표 위치·연출·작동 동기화)
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createRenderer } from '../core/Renderer';
-import type { GoalDef, TargetProp } from '../sim/data/goals';
+import type { GoalDef } from '../sim/data/goals';
 import { PARTS, POSES, type PartKind, type PoseKind } from '../sim/data/parts';
-import { PROPS, ROOM } from '../sim/data/room';
+import type { RoomDef } from '../sim/data/room';
 import { gridPosition, type Layout } from '../sim/layout';
 import { vec, type Quat, type Vec3 } from '../sim/math';
-import type { PropState, RunSim } from '../sim/run';
+import { freshProps, type PropState, type RunSim } from '../sim/run';
 import { CharacterRig, setFrozenFace, type Mood } from './character';
 import { Effects } from './effects';
-import { bodyGroup, cachedGeometry, fixtureGroup, ghostMaterial, mergePainted, paintedMaterial, partStyle, placeGroup, poseStyle, shownMouth, solidGroup, type FaceState } from './meshes';
+import { bodyGroup, cachedGeometry, disposeOwned, fixtureGroup, ghostMaterial, paintedMaterial, partStyle, placeGroup, poseStyle, shownMouth, solidGroup, type FaceState } from './meshes';
 import { CLIP_CARD, CLIP_SIZE, fitClip } from './clipOverlay';
 import { LIGHT_COLORS, LIGHT_LEVELS, PART_COLORS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from './palette';
-import { buildPropNodes, candleDishGeometry, furniturePieces, roomShellGeometry, showProps, type PropNodes } from './room';
+import { buildRoom, propWord, showProps, type PropNode, type RoomView } from './room';
 
 export type CameraMode = 'title' | 'overview' | 'action' | 'follow' | 'clip' | 'result';
 
@@ -59,7 +59,7 @@ export interface ArtCharacter {
 export interface ArtState {
   background: string;
   characters: ArtCharacter[];
-  props: { grandpa: 'sleep' | 'awake'; candle: 'lit' | 'out'; tv: 'off' | 'on' };
+  props: Record<string, string>;
   fx: { confettiBursts: number; dustPuffs: number; active: number; capacity: number };
 }
 
@@ -91,31 +91,6 @@ const HEAD_ROOM = 1.5;
 const GHOST_OPACITY = 0.6;
 const DOT_OPACITY = 0.45;
 const DOT_RADIUS = 0.05;
-const ROOM_POINTS: Vec3[] = [
-  vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.minZ - 0.15),
-  vec(ROOM.maxX, ROOM.wallHeight, ROOM.minZ - 0.15),
-  vec(ROOM.minX - 0.15, ROOM.wallHeight, ROOM.maxZ),
-  vec(ROOM.minX, -0.2, ROOM.minZ),
-  vec(ROOM.maxX, -0.2, ROOM.minZ),
-  vec(ROOM.minX, -0.2, ROOM.maxZ),
-  vec(ROOM.maxX, -0.2, ROOM.maxZ),
-];
-const FLOOR_EDGE = {
-  left: vec(ROOM.minX - 0.15, -0.2, ROOM.maxZ + 0.05),
-  front: vec(ROOM.maxX + 0.05, -0.2, ROOM.maxZ + 0.05),
-  right: vec(ROOM.maxX + 0.05, -0.2, ROOM.minZ - 0.15),
-};
-const TARGET_SPOTS: Record<TargetProp, Vec3> = {
-  candle: PROPS.candle.base,
-  grandpa: vec(PROPS.grandpa.center.x, 0.46, PROPS.grandpa.center.z),
-  tv_button: vec(-4.12, 0.02, 1.5),
-};
-
-const TARGET_VIEWS: Record<TargetProp, Vec3[]> = {
-  candle: [vec(PROPS.candle.base.x, 1.15, PROPS.candle.base.z), PROPS.candle.base],
-  grandpa: [PROPS.grandpa.head, vec(PROPS.grandpa.head.x, 2.2, PROPS.grandpa.head.z), vec(PROPS.grandpa.center.x, 0.46, PROPS.grandpa.center.z)],
-  tv_button: [vec(-4.15, 0.22, 1.5), vec(-4.8, 1.3, 0.9), vec(-4.8, 0.5, 2.1)],
-};
 
 interface RunVisual {
   entity: number;
@@ -146,6 +121,18 @@ function padMaterialFor(color: string): THREE.MeshBasicMaterial {
   return material;
 }
 
+function outline({ minX, maxX, minZ, maxZ, wallHeight }: RoomDef): Vec3[] {
+  return [
+    vec(minX - 0.15, wallHeight, minZ - 0.15),
+    vec(maxX, wallHeight, minZ - 0.15),
+    vec(minX - 0.15, wallHeight, maxZ),
+    vec(minX, -0.2, minZ),
+    vec(maxX, -0.2, minZ),
+    vec(minX, -0.2, maxZ),
+    vec(maxX, -0.2, maxZ),
+  ];
+}
+
 function clamp(value: number, limit: number): number {
   return Math.max(-limit, Math.min(limit, value));
 }
@@ -156,14 +143,14 @@ export class Stage {
   readonly camera = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.1, 100);
   cameraMode: CameraMode = 'title';
 
-  private readonly effects = new Effects();
+  private readonly effects: Effects;
   private readonly layoutRoot = new THREE.Group();
   private readonly goalRoot = new THREE.Group();
   private readonly runRoot = new THREE.Group();
   private readonly ghosts = PLAYER_COLORS.map(() => new THREE.Group());
   private readonly ghostKeys = PLAYER_COLORS.map(() => '');
   private readonly rigs: CharacterRig[];
-  private readonly nodes: PropNodes;
+  private view: RoomView;
   private readonly glowRings: THREE.Mesh[] = [];
   private readonly arrows: THREE.Mesh[] = [];
   private readonly glowMaterial = new THREE.MeshBasicMaterial({ color: STATUS_COLORS.glow, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
@@ -193,23 +180,19 @@ export class Stage {
   private clock = 0;
   private hopLeft = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    private room: RoomDef,
+  ) {
+    this.effects = new Effects(room);
     this.renderer = createRenderer(canvas);
     this.scene.background = new THREE.Color(SCENE_COLORS.background);
     this.buildLights();
-    const shell = new THREE.Mesh(roomShellGeometry(), paintedMaterial());
-    shell.receiveShadow = true;
-    const furniture = new THREE.Mesh(mergePainted(furniturePieces().map((p) => p.geometry)), paintedMaterial());
-    furniture.castShadow = true;
-    furniture.receiveShadow = true;
-    const dish = new THREE.Mesh(candleDishGeometry(), paintedMaterial());
-    dish.receiveShadow = true;
-    this.nodes = buildPropNodes();
+    this.view = buildRoom(room);
     this.breakMarker = this.buildBreakMarker();
     this.rigs = PLAYER_COLORS.map((color, i) => new CharacterRig(color, 11 + i * 18));
     for (const rig of this.rigs) rig.root.visible = false;
-    this.scene.add(shell, furniture, dish, this.nodes.grandpa.root, this.nodes.candle.root, this.nodes.tv.root);
-    this.scene.add(this.layoutRoot, this.goalRoot, this.runRoot, this.breakMarker, this.effects.group, ...this.ghosts, ...this.rigs.map((r) => r.root));
+    this.scene.add(this.view.root, this.layoutRoot, this.goalRoot, this.runRoot, this.breakMarker, this.effects.group, ...this.ghosts, ...this.rigs.map((r) => r.root));
     this.resize();
     this.target.copy(this.resultTarget);
     this.zoom = this.resultZoom;
@@ -251,7 +234,20 @@ export class Stage {
     return group;
   }
 
+  private enterRoom(room: RoomDef): void {
+    this.view.root.removeFromParent();
+    disposeOwned(this.view.root);
+    this.room = room;
+    this.view = buildRoom(room);
+    this.scene.add(this.view.root);
+    this.effects.room = room;
+    this.clearEffects();
+    this.hopLeft = 0;
+    this.resize();
+  }
+
   setGoal(goal: GoalDef): void {
+    if (goal.room !== this.room) this.enterRoom(goal.room);
     this.goalRoot.clear();
     this.glowRings.length = 0;
     this.arrows.length = 0;
@@ -262,7 +258,7 @@ export class Stage {
     }
     this.starterGroup = solidGroup(PARTS[goal.starter.kind], partStyle(goal.starter.kind), goal.starter.position, goal.starter.rot);
     this.goalRoot.add(this.starterGroup);
-    for (const spot of [goal.starter.position, TARGET_SPOTS[goal.target]]) {
+    for (const spot of [goal.starter.position, goal.room.props[goal.target].mark]) {
       const ring = new THREE.Mesh(
         cachedGeometry('glow-ring', () => new THREE.RingGeometry(0.34, 0.5, 40)),
         this.glowMaterial,
@@ -399,13 +395,14 @@ export class Stage {
       v.group.quaternion.set(r.x, r.y, r.z, r.w);
       if (v.blades && sim.isRunning(e) && !this.reduced) v.blades.rotation.x += dt * FAN_SPIN;
     }
-    const candle = sim.entities.find((e) => e.key === 'candle');
-    if (candle) {
-      const body = candle.bodies[0].body;
+    for (const node of this.propNodes()) {
+      const entity = node.kind === 'flame' && sim.entities.find((e) => e.key === node.key);
+      if (!entity) continue;
+      const { body } = entity.bodies[0];
       const t = body.translation();
       const r = body.rotation();
-      this.nodes.candle.root.position.set(t.x, t.y, t.z);
-      this.nodes.candle.root.quaternion.set(r.x, r.y, r.z, r.w);
+      node.root.position.set(t.x, t.y, t.z);
+      node.root.quaternion.set(r.x, r.y, r.z, r.w);
     }
   }
 
@@ -415,19 +412,28 @@ export class Stage {
     this.poses = [...this.layoutPoses];
     this.layoutRoot.visible = true;
     if (this.starterGroup) this.starterGroup.visible = true;
-    const c = PROPS.candle;
-    this.nodes.candle.root.position.set(c.base.x, c.base.y + c.halfHeight, c.base.z);
-    this.nodes.candle.root.quaternion.identity();
-    this.setProps({ candle: false, grandpa: false, tv_button: false });
+    for (const node of this.propNodes()) {
+      if (node.kind !== 'flame') continue;
+      const { base, halfHeight } = node.def;
+      node.root.position.set(base.x, base.y + halfHeight, base.z);
+      node.root.quaternion.identity();
+    }
+    this.setProps(freshProps(this.room));
     this.clearEffects();
   }
 
   setProps(props: PropState, quiet = false): void {
-    const { candle, grandpa } = this.nodes;
-    if (props.candle && candle.flame.visible && !quiet) this.effects.smoke(candle.flame.getWorldPosition(new THREE.Vector3()));
-    if (!props.grandpa) this.hopLeft = 0;
-    else if (grandpa.closed.visible && !quiet) this.hopLeft = HOP_SECONDS;
-    showProps(this.nodes, props);
+    for (const node of this.propNodes()) {
+      const done = props[node.key];
+      if (node.kind === 'flame' && done && node.flame.visible && !quiet) this.effects.smoke(node.flame.getWorldPosition(new THREE.Vector3()));
+      if (node.kind === 'sleeper' && !done) this.hopLeft = 0;
+      if (node.kind === 'sleeper' && done && node.closed.visible && !quiet) this.hopLeft = HOP_SECONDS;
+    }
+    showProps(this.view.nodes, props);
+  }
+
+  private propNodes(): PropNode[] {
+    return Object.values(this.view.nodes);
   }
 
   celebrate(position: Vec3): void {
@@ -483,9 +489,9 @@ export class Stage {
     this.resize();
   }
 
-  frameClip(target: TargetProp, focus: Vec3, helpers: Vec3[]): void {
+  frameClip(target: string, focus: Vec3, helpers: Vec3[]): void {
     const people = helpers.flatMap((p) => [p, vec(p.x, HEAD_ROOM, p.z)]);
-    const flat = [...TARGET_VIEWS[target], focus, ...people].map((p) => {
+    const flat = [...this.room.props[target].view, focus, ...people].map((p) => {
       const d = new THREE.Vector3(p.x, p.y, p.z).sub(BASE_TARGET);
       return { x: d.dot(SCREEN_RIGHT), y: d.dot(SCREEN_UP) };
     });
@@ -494,8 +500,8 @@ export class Stage {
     this.clipZoom = zoom;
   }
 
-  targetPoint(target: TargetProp): ScreenPoint {
-    return this.project(TARGET_VIEWS[target][0]);
+  targetPoint(target: string): ScreenPoint {
+    return this.project(this.room.props[target].view[0]);
   }
 
   settleCamera(): void {
@@ -535,16 +541,19 @@ export class Stage {
   }
 
   private updateProps(dt: number): void {
-    const { grandpa, candle } = this.nodes;
     const still = this.reduced;
     const t = this.clock;
     this.hopLeft = Math.max(0, this.hopLeft - dt);
     const hop = 1 - this.hopLeft / HOP_SECONDS;
-    grandpa.body.position.y = still || this.hopLeft === 0 ? 0 : Math.abs(Math.sin(hop * Math.PI * 2)) * 0.14 * (1 - hop);
-    const breath = still || grandpa.open.visible ? 0 : Math.sin(t * 1.6);
-    grandpa.body.scale.set(1 + breath * 0.012, 1 + breath * 0.018, 1 + breath * 0.012);
-    grandpa.bubble.scale.setScalar(still ? 0.75 : 0.75 + 0.25 * Math.sin(t * 1.6));
-    candle.flame.scale.set(1, still ? 1 : 1 + 0.14 * Math.sin(t * 15) + 0.06 * Math.sin(t * 23), 1);
+    for (const node of this.propNodes()) {
+      if (node.kind === 'flame') node.flame.scale.set(1, still ? 1 : 1 + 0.14 * Math.sin(t * 15) + 0.06 * Math.sin(t * 23), 1);
+      else if (node.kind === 'sleeper') {
+        node.body.position.y = still || this.hopLeft === 0 ? 0 : Math.abs(Math.sin(hop * Math.PI * 2)) * 0.14 * (1 - hop);
+        const breath = still || node.open.visible ? 0 : Math.sin(t * 1.6);
+        node.body.scale.set(1 + breath * 0.012, 1 + breath * 0.018, 1 + breath * 0.012);
+        node.bubble.scale.setScalar(still ? 0.75 : 0.75 + 0.25 * Math.sin(t * 1.6));
+      }
+    }
     const cone = this.breakMarker.getObjectByName('cone');
     if (cone) cone.position.y = this.coneHeight + (still ? 0 : 0.1 * Math.sin(t * 5));
   }
@@ -606,7 +615,7 @@ export class Stage {
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    for (const p of ROOM_POINTS) {
+    for (const p of outline(this.room)) {
       const d = new THREE.Vector3(p.x, p.y, p.z).sub(BASE_TARGET);
       const x = d.dot(SCREEN_RIGHT);
       const y = d.dot(SCREEN_UP);
@@ -638,7 +647,7 @@ export class Stage {
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    for (const p of ROOM_POINTS) {
+    for (const p of outline(this.room)) {
       const s = this.project(p);
       minX = Math.min(minX, s.x);
       maxX = Math.max(maxX, s.x);
@@ -649,7 +658,12 @@ export class Stage {
   }
 
   floorEdge(): { left: ScreenPoint; front: ScreenPoint; right: ScreenPoint } {
-    return { left: this.project(FLOOR_EDGE.left), front: this.project(FLOOR_EDGE.front), right: this.project(FLOOR_EDGE.right) };
+    const { minX, maxX, minZ, maxZ } = this.room;
+    return {
+      left: this.project(vec(minX - 0.15, -0.2, maxZ + 0.05)),
+      front: this.project(vec(maxX + 0.05, -0.2, maxZ + 0.05)),
+      right: this.project(vec(maxX + 0.05, -0.2, minZ - 0.15)),
+    };
   }
 
   tagPoint(player: number): ScreenPoint | null {
@@ -675,15 +689,10 @@ export class Stage {
   }
 
   artState(): ArtState {
-    const { grandpa, candle, tv } = this.nodes;
     return {
       background: `#${(this.scene.background as THREE.Color).getHexString()}`,
       characters: this.rigs.map((rig, i) => this.artCharacter(rig, i)),
-      props: {
-        grandpa: grandpa.open.visible ? 'awake' : 'sleep',
-        candle: candle.flame.visible ? 'lit' : 'out',
-        tv: tv.on.visible ? 'on' : 'off',
-      },
+      props: Object.fromEntries(Object.entries(this.view.nodes).map(([look, node]) => [look, propWord(node)])),
       fx: { confettiBursts: this.effects.confettiBursts, dustPuffs: this.effects.dustPuffs, active: this.effects.active, capacity: this.effects.capacity },
     };
   }

@@ -1,11 +1,21 @@
-// 방 메시 (바닥·벽·창문·러그, 가구 항목별 형태, 할아버지·촛불·TV 소품)
+// 방 메시 (바닥·벽, 장식·가구·소품을 모양 이름으로 고르는 표, 소품 상태 보이기)
 import * as THREE from 'three';
-import { FURNITURE, PROPS, ROOM, type Box3, type FurnitureGroup } from '../sim/data/room';
+import type { Box3, ButtonDef, DecorDef, FlameDef, FurnitureDef, FurnitureGroup, PropDef, RoomDef, SleeperDef } from '../sim/data/room';
+import type { Vec3 } from '../sim/math';
 import type { PropState } from '../sim/run';
-import { cachedGeometry, mergePainted, painted, placed, roundedBox, roundedCylinder, solidMaterial } from './meshes';
+import { cachedGeometry, mergePainted, painted, paintedMaterial, placed, roundedBox, roundedCylinder, solidMaterial } from './meshes';
 import { BOOK_SPINES, FACE_COLORS, FURNITURE_COLORS, PART_COLORS, PROP_COLORS, SCENE_COLORS } from './palette';
 
+type Add = (g: THREE.BufferGeometry, color: string, x: number, y: number, z: number, extra?: object) => void;
+
+const FOOT = 0.06;
+const SEATED_CENTER = 1.05;
+
 const sphere = (r: number) => cachedGeometry(`room-sphere:${r}`, () => new THREE.SphereGeometry(r, 22, 16));
+
+function adder(parts: THREE.BufferGeometry[]): Add {
+  return (g, color, x, y, z, extra = {}) => parts.push(painted(placed(g, { x, y, z, ...extra }), color));
+}
 
 function size(b: Box3): { w: number; h: number; d: number; x: number; y: number; z: number } {
   return {
@@ -18,48 +28,67 @@ function size(b: Box3): { w: number; h: number; d: number; x: number; y: number;
   };
 }
 
-export function roomShellGeometry(): THREE.BufferGeometry {
-  const { minX, maxX, minZ, maxZ, wallHeight } = ROOM;
+const DECOR_LOOKS: Record<DecorDef['look'], (at: Vec3, add: Add) => void> = {
+  rug: (at, add) => {
+    add(new THREE.CylinderGeometry(1, 1, 0.01, 72), SCENE_COLORS.rug, at.x, at.y + 0.007, at.z, { sx: 2.3, sz: 1.35 });
+    add(new THREE.TorusGeometry(1, 0.018, 6, 72), SCENE_COLORS.rugRing, at.x, at.y + 0.012, at.z, { rx: Math.PI / 2, sx: 2.05, sy: 1.18, sz: 0.2 });
+  },
+  window: (at, add) => {
+    add(roundedBox(1.9, 1.3, 0.06, 0.03), SCENE_COLORS.windowFrame, at.x, at.y, at.z + 0.02);
+    add(roundedBox(1.68, 1.08, 0.03, 0.02), SCENE_COLORS.windowGlass, at.x, at.y, at.z + 0.045);
+    for (const [cx, cy, s] of [[-0.4, 0.17, 1], [0.38, -0.17, 0.75]]) {
+      for (const [dx, dy, r] of [[-0.14, 0, 0.1], [0, 0.05, 0.13], [0.14, 0, 0.1]]) {
+        add(sphere(1), SCENE_COLORS.cloud, at.x + cx + dx * s, at.y + cy + dy * s, at.z + 0.06, { sx: r * s, sy: r * s * 0.8, sz: 0.02 });
+      }
+    }
+  },
+  star: (at, add) => {
+    const star = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 0.17 : 0.36;
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      if (i === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    star.closePath();
+    add(roundedCylinder(0.48, 0.04, 0.015, 40), SCENE_COLORS.starFrame, at.x + 0.02, at.y, at.z, { rz: Math.PI / 2 });
+    add(new THREE.ExtrudeGeometry(star, { depth: 0.02, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 3 }), SCENE_COLORS.star, at.x + 0.05, at.y, at.z, { ry: Math.PI / 2 });
+  },
+};
+
+export function roomShellGeometry(room: RoomDef): THREE.BufferGeometry {
+  const { minX, maxX, minZ, maxZ, wallHeight } = room;
   const parts: THREE.BufferGeometry[] = [];
-  const add = (g: THREE.BufferGeometry, color: string, x: number, y: number, z: number, extra: object = {}) => parts.push(painted(placed(g, { x, y, z, ...extra }), color));
+  const add = adder(parts);
   add(roundedBox(maxX - minX + 0.2, 0.2, maxZ - minZ + 0.2, 0.05), SCENE_COLORS.floor, (minX + maxX) / 2 - 0.05, -0.1, (minZ + maxZ) / 2 - 0.05);
   add(roundedBox(maxX - minX + 0.15, wallHeight, 0.15, 0.03), SCENE_COLORS.wallBack, (minX + maxX) / 2 - 0.075, wallHeight / 2, minZ - 0.075);
   add(roundedBox(0.15, wallHeight, maxZ - minZ + 0.15, 0.03), SCENE_COLORS.wallLeft, minX - 0.075, wallHeight / 2, (minZ + maxZ) / 2 - 0.075);
   add(roundedBox(maxX - minX, 0.12, 0.04, 0.01), SCENE_COLORS.trim, (minX + maxX) / 2, 0.06, minZ + 0.02);
   add(roundedBox(0.04, 0.12, maxZ - minZ, 0.01), SCENE_COLORS.trim, minX + 0.02, 0.06, (minZ + maxZ) / 2);
-  add(new THREE.CylinderGeometry(1, 1, 0.01, 72), SCENE_COLORS.rug, 0, 0.007, 1.35, { sx: 2.3, sz: 1.35 });
-  add(new THREE.TorusGeometry(1, 0.018, 6, 72), SCENE_COLORS.rugRing, 0, 0.012, 1.35, { rx: Math.PI / 2, sx: 2.05, sy: 1.18, sz: 0.2 });
-  add(roundedBox(1.9, 1.3, 0.06, 0.03), SCENE_COLORS.windowFrame, 0, 1.95, minZ + 0.02);
-  add(roundedBox(1.68, 1.08, 0.03, 0.02), SCENE_COLORS.windowGlass, 0, 1.95, minZ + 0.045);
-  for (const [cx, cy, s] of [[-0.4, 2.12, 1], [0.38, 1.78, 0.75]]) {
-    for (const [dx, dy, r] of [[-0.14, 0, 0.1], [0, 0.05, 0.13], [0.14, 0, 0.1]]) {
-      add(sphere(1), SCENE_COLORS.cloud, cx + dx * s, cy + dy * s, minZ + 0.06, { sx: r * s, sy: r * s * 0.8, sz: 0.02 });
-    }
-  }
-  const star = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? 0.17 : 0.36;
-    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
-    if (i === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  star.closePath();
-  add(roundedCylinder(0.48, 0.04, 0.015, 40), SCENE_COLORS.starFrame, minX + 0.02, 1.95, 0.1, { rz: Math.PI / 2 });
-  add(new THREE.ExtrudeGeometry(star, { depth: 0.02, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 3 }), SCENE_COLORS.star, minX + 0.05, 1.95, 0.1, { ry: Math.PI / 2 });
+  for (const { look, at } of room.decor) DECOR_LOOKS[look](at, add);
   return mergePainted(parts);
 }
 
-type FurnitureBuilder = (b: Box3, group: FurnitureGroup, add: (g: THREE.BufferGeometry, color: string, x: number, y: number, z: number, extra?: object) => void) => void;
-
-const FOOT = 0.06;
-
-function feet(b: Box3, add: (g: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => void, inset = 0.12): void {
+function feet(b: Box3, add: Add, inset = 0.12): void {
   const foot = roundedCylinder(0.05, 0.08, 0.015, 16);
   for (const x of [b.min.x + inset, b.max.x - inset]) for (const z of [b.min.z + inset, b.max.z - inset]) add(foot, SCENE_COLORS.trim, x, 0.04, z);
 }
 
-const FURNITURE_BUILDERS: Record<string, FurnitureBuilder> = {
-  bookshelf: (b, group, add) => {
+function tableBox(b: Box3, group: FurnitureGroup, add: Add, knob: boolean): void {
+  const s = size(b);
+  const tone = FURNITURE_COLORS[group];
+  const top = 0.07;
+  add(roundedBox(s.w - 0.04, s.h - top - FOOT + 0.02, s.d - 0.04, 0.05), tone.main, s.x, FOOT + (s.h - top - FOOT + 0.02) / 2, s.z);
+  add(roundedBox(s.w + 0.02, top, s.d + 0.02, 0.03), tone.accent, s.x, b.max.y - top / 2, s.z);
+  feet(b, add);
+  if (knob) {
+    add(roundedBox(s.w - 0.24, 0.014, 0.012, 0.004), tone.accent, s.x, 0.42, b.max.z - 0.02);
+    add(sphere(0.035), tone.accent, s.x, 0.55, b.max.z - 0.01);
+  }
+}
+
+const FURNITURE_LOOKS: Record<FurnitureDef['look'], (b: Box3, group: FurnitureGroup, add: Add) => void> = {
+  shelf: (b, group, add) => {
     const s = size(b);
     const tone = FURNITURE_COLORS[group];
     add(roundedBox(s.w, s.h, s.d, 0.06), tone.main, s.x, s.y, s.z);
@@ -74,8 +103,21 @@ const FURNITURE_BUILDERS: Record<string, FurnitureBuilder> = {
       }
     }
   },
-  sideTable: (b, group, add) => tableBox(b, group, add, true),
-  coffeeTable: (b, group, add) => tableBox(b, group, add, false),
+  drawer: (b, group, add) => tableBox(b, group, add, true),
+  table: (b, group, add) => tableBox(b, group, add, false),
+  soft: (b, group, add) => {
+    const s = size(b);
+    const { main, accent } = FURNITURE_COLORS[group];
+    const isSeat = b.max.y < 0.5 && b.min.y === 0 && s.w > 0.5 && s.d > 0.5;
+    add(roundedBox(s.w, s.h - FOOT, s.d, 0.08), isSeat ? accent : main, s.x, s.y + FOOT / 2, s.z);
+    if (isSeat) {
+      const long = s.w > s.d;
+      add(roundedBox(long ? 0.012 : s.w - 0.1, 0.008, long ? s.d - 0.1 : 0.012, 0.003), main, s.x, b.max.y + 0.001, s.z);
+    } else if (s.h > 0.8 && s.w > s.d) {
+      for (const side of [-1, 1]) add(roundedBox(s.w * 0.42, 0.4, 0.06, 0.03), accent, s.x + side * s.w * 0.235, 0.75, b.max.z + 0.005);
+    }
+    if (b.min.y === 0) feet(b, add, Math.min(0.12, s.w / 3, s.d / 3));
+  },
   tvStand: (b, group, add) => {
     const s = size(b);
     const tone = FURNITURE_COLORS[group];
@@ -84,26 +126,15 @@ const FURNITURE_BUILDERS: Record<string, FurnitureBuilder> = {
     add(roundedBox(0.012, 0.016, s.d - 0.2, 0.004), tone.accent, b.max.x, 0.28, s.z);
     for (const z of [b.min.z + 0.22, b.max.z - 0.22]) add(sphere(0.035), SCENE_COLORS.trim, b.max.x + 0.012, 0.2, z);
   },
+  tv: (b, _group, add) => {
+    const s = size(b);
+    add(roundedBox(s.w, s.h, s.d, 0.05), PROP_COLORS.tvBody, s.x, s.y, s.z);
+    for (const side of [-1, 1]) {
+      add(new THREE.CylinderGeometry(0.011, 0.011, 0.36, 8), PROP_COLORS.tvBody, s.x, b.max.y + 0.14, s.z + side * 0.1, { rx: side * 0.5 });
+      add(sphere(0.03), PROP_COLORS.candleDish, s.x, b.max.y + 0.3, s.z + side * 0.19);
+    }
+  },
 };
-
-function tableBox(b: Box3, group: FurnitureGroup, add: (g: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => void, knob: boolean): void {
-  const s = size(b);
-  const tone = FURNITURE_COLORS[group];
-  const top = 0.07;
-  add(roundedBox(s.w - 0.04, s.h - top - FOOT + 0.02, s.d - 0.04, 0.05), tone.main, s.x, FOOT + (s.h - top - FOOT + 0.02) / 2, s.z);
-  add(roundedBox(s.w + 0.02, top, s.d + 0.02, 0.03), tone.accent, s.x, b.max.y - top / 2, s.z);
-  feet(b, add);
-  if (knob) {
-    add(roundedBox(s.w - 0.24, 0.014, 0.012, 0.004), tone.accent, s.x, 0.42, b.max.z - 0.02);
-    add(sphere(0.035), tone.accent, s.x, 0.55, b.max.z - 0.01);
-  }
-}
-
-function softBox(b: Box3, group: FurnitureGroup, add: (g: THREE.BufferGeometry, color: string, x: number, y: number, z: number) => void, tone: 'main' | 'accent', raised: boolean): void {
-  const s = size(b);
-  const foot = raised ? FOOT : 0;
-  add(roundedBox(s.w, s.h - foot, s.d, 0.08), FURNITURE_COLORS[group][tone], s.x, s.y + foot / 2, s.z);
-}
 
 export interface FurniturePiece {
   id: string;
@@ -111,47 +142,48 @@ export interface FurniturePiece {
   geometry: THREE.BufferGeometry;
 }
 
-export function furniturePieces(): FurniturePiece[] {
-  return FURNITURE.map((f) => {
+export function furniturePieces(room: RoomDef): FurniturePiece[] {
+  return room.furniture.map(({ id, group, look, box }) => {
     const parts: THREE.BufferGeometry[] = [];
-    const add = (g: THREE.BufferGeometry, color: string, x: number, y: number, z: number, extra: object = {}) => parts.push(painted(placed(g, { x, y, z, ...extra }), color));
-    const custom = FURNITURE_BUILDERS[f.id];
-    const s = size(f.box);
-    if (custom) custom(f.box, f.group, add);
-    else if (f.surface === false) {
-      add(roundedBox(s.w, s.h, s.d, 0.05), PROP_COLORS.tvBody, s.x, s.y, s.z);
-      for (const side of [-1, 1]) {
-        add(new THREE.CylinderGeometry(0.011, 0.011, 0.36, 8), PROP_COLORS.tvBody, s.x, f.box.max.y + 0.14, s.z + side * 0.1, { rx: side * 0.5 });
-        add(sphere(0.03), PROP_COLORS.candleDish, s.x, f.box.max.y + 0.3, s.z + side * 0.19);
-      }
-    } else {
-      const isSeat = f.box.max.y < 0.5 && f.box.min.y === 0 && s.w > 0.5 && s.d > 0.5;
-      softBox(f.box, f.group, add, isSeat ? 'accent' : 'main', true);
-      if (isSeat) {
-        const long = s.w > s.d;
-        add(roundedBox(long ? 0.012 : s.w - 0.1, 0.008, long ? s.d - 0.1 : 0.012, 0.003), FURNITURE_COLORS[f.group].main, s.x, f.box.max.y + 0.001, s.z);
-      } else if (s.h > 0.8 && s.w > s.d) {
-        for (const side of [-1, 1]) add(roundedBox(s.w * 0.42, 0.4, 0.06, 0.03), FURNITURE_COLORS[f.group].accent, s.x + side * s.w * 0.235, 0.75, f.box.max.z + 0.005);
-      }
-      if (f.box.min.y === 0) feet(f.box, add, Math.min(0.12, s.w / 3, s.d / 3));
-    }
-    return { id: f.id, group: f.group, geometry: mergePainted(parts) };
+    FURNITURE_LOOKS[look](box, group, adder(parts));
+    return { id, group, geometry: mergePainted(parts) };
   });
 }
 
-export interface Grandpa {
+interface NodeBase {
+  key: string;
   root: THREE.Group;
+}
+
+export interface FlameNode extends NodeBase {
+  kind: 'flame';
+  def: FlameDef;
+  stand: THREE.Mesh;
+  flame: THREE.Mesh;
+}
+
+export interface SleeperNode extends NodeBase {
+  kind: 'sleeper';
+  def: SleeperDef;
   body: THREE.Group;
   closed: THREE.Group;
   open: THREE.Group;
   bubble: THREE.Mesh;
 }
 
-export function buildGrandpa(): Grandpa {
-  const g = PROPS.grandpa;
+export interface ButtonNode extends NodeBase {
+  kind: 'button';
+  def: ButtonDef;
+  off: THREE.Mesh;
+  on: THREE.Group;
+}
+
+export type PropNode = FlameNode | SleeperNode | ButtonNode;
+
+export function buildGrandpa(def: SleeperDef): Omit<SleeperNode, 'key'> {
   const root = new THREE.Group();
-  root.position.set(g.center.x, 0, g.center.z);
-  root.rotation.y = Math.PI + Math.PI / 3;
+  root.position.set(def.center.x, def.center.y - SEATED_CENTER, def.center.z);
+  root.rotation.y = (def.rot * Math.PI) / 12;
   const body = new THREE.Group();
   body.name = 'grandpaBody';
   root.add(body);
@@ -209,23 +241,18 @@ export function buildGrandpa(): Grandpa {
   bubble.name = 'bubble';
   bubble.position.set(0.31, -0.04, 0.05);
   head.add(bubble);
-  return { root, body, closed, open, bubble };
+  return { kind: def.kind, def, root, body, closed, open, bubble };
 }
 
-export interface Candle {
-  root: THREE.Group;
-  flame: THREE.Mesh;
-}
-
-export function buildCandle(): Candle {
-  const c = PROPS.candle;
+export function buildCandle(def: FlameDef): Omit<FlameNode, 'key'> {
+  const { base, radius, halfHeight } = def;
   const root = new THREE.Group();
   const wax = new THREE.Mesh(
     mergePainted([
-      painted(roundedCylinder(c.radius, c.halfHeight * 2, 0.02, 24), PROP_COLORS.wax),
+      painted(roundedCylinder(radius, halfHeight * 2, 0.02, 24), PROP_COLORS.wax),
       painted(placed(sphere(1), { x: 0.05, y: 0.08, sx: 0.025, sy: 0.06, sz: 0.025 }), PROP_COLORS.waxDrip),
       painted(placed(sphere(1), { x: -0.035, y: 0.1, z: 0.045, sx: 0.022, sy: 0.045, sz: 0.022 }), PROP_COLORS.waxDrip),
-      painted(placed(new THREE.CylinderGeometry(0.006, 0.006, 0.05, 6), { y: c.halfHeight + 0.02 }), FACE_COLORS.pupil),
+      painted(placed(new THREE.CylinderGeometry(0.006, 0.006, 0.05, 6), { y: halfHeight + 0.02 }), FACE_COLORS.pupil),
     ]),
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }),
   );
@@ -238,30 +265,24 @@ export function buildCandle(): Candle {
   }
   const flame = new THREE.Mesh(new THREE.LatheGeometry(profile, 18), new THREE.MeshStandardMaterial({ color: PROP_COLORS.flame, emissive: PROP_COLORS.flameGlow, emissiveIntensity: 2.2, roughness: 0.4 }));
   flame.name = 'flame';
-  flame.position.y = c.halfHeight + 0.085;
+  flame.position.y = halfHeight + 0.085;
   root.add(wax, flame);
-  root.position.set(c.base.x, c.base.y + c.halfHeight, c.base.z);
-  return { root, flame };
+  root.position.set(base.x, base.y + halfHeight, base.z);
+  const stand = new THREE.Mesh(
+    mergePainted([
+      painted(placed(roundedCylinder(0.16, 0.02, 0.008, 32), { x: base.x, y: base.y + 0.01, z: base.z }), PROP_COLORS.candleDish),
+      painted(placed(new THREE.TorusGeometry(0.15, 0.015, 8, 32), { x: base.x, y: base.y + 0.025, z: base.z, rx: Math.PI / 2 }), PART_COLORS.ping_pong_ball.accent),
+    ]),
+    paintedMaterial(),
+  );
+  stand.receiveShadow = true;
+  return { kind: def.kind, def, root, stand, flame };
 }
 
-export function candleDishGeometry(): THREE.BufferGeometry {
-  const c = PROPS.candle;
-  return mergePainted([
-    painted(placed(roundedCylinder(0.16, 0.02, 0.008, 32), { x: c.base.x, y: c.base.y + 0.01, z: c.base.z }), PROP_COLORS.candleDish),
-    painted(placed(new THREE.TorusGeometry(0.15, 0.015, 8, 32), { x: c.base.x, y: c.base.y + 0.025, z: c.base.z, rx: Math.PI / 2 }), PART_COLORS.ping_pong_ball.accent),
-  ]);
-}
-
-export interface Tv {
-  root: THREE.Group;
-  off: THREE.Mesh;
-  on: THREE.Group;
-}
-
-export function buildTv(): Tv {
-  const def = FURNITURE.find((f) => f.surface === false);
-  if (!def) throw new Error('tv');
-  const s = size(def.box);
+export function buildTv(def: ButtonDef, room: RoomDef): Omit<ButtonNode, 'key'> {
+  const tv = room.furniture.find((f) => f.look === 'tv');
+  if (!tv) throw new Error('TV 가구가 없는 방');
+  const s = size(tv.box);
   const root = new THREE.Group();
   const w = s.d - 0.18;
   const h = s.h - 0.18;
@@ -284,10 +305,10 @@ export function buildTv(): Tv {
   smile.scale.z = 0.3;
   smile.position.set(0.012, -0.04, 0);
   on.add(smile);
-  for (const node of [off, on]) node.position.set(def.box.max.x + 0.006, s.y, s.z);
+  for (const node of [off, on]) node.position.set(tv.box.max.x + 0.006, s.y, s.z);
   on.visible = false;
   root.add(off, on);
-  const b = PROPS.tvButton.button;
+  const b = def.button;
   const bs = size(b);
   const button = new THREE.Mesh(
     mergePainted([
@@ -298,24 +319,63 @@ export function buildTv(): Tv {
   );
   button.castShadow = true;
   root.add(button);
-  return { root, off, on };
+  return { kind: def.kind, def, root, off, on };
 }
 
-export interface PropNodes {
-  grandpa: Grandpa;
-  candle: Candle;
-  tv: Tv;
+const FLAME_LOOKS: Record<FlameDef['look'], typeof buildCandle> = { candle: buildCandle };
+const SLEEPER_LOOKS: Record<SleeperDef['look'], typeof buildGrandpa> = { grandpa: buildGrandpa };
+const BUTTON_LOOKS: Record<ButtonDef['look'], typeof buildTv> = { tv: buildTv };
+
+function buildProp(key: string, def: PropDef, room: RoomDef): PropNode {
+  if (def.kind === 'flame') return { key, ...FLAME_LOOKS[def.look](def) };
+  if (def.kind === 'sleeper') return { key, ...SLEEPER_LOOKS[def.look](def) };
+  return { key, ...BUTTON_LOOKS[def.look](def, room) };
 }
 
-export function buildPropNodes(): PropNodes {
-  return { grandpa: buildGrandpa(), candle: buildCandle(), tv: buildTv() };
+export type PropNodes = Record<string, PropNode>;
+
+export function buildPropNodes(room: RoomDef): PropNodes {
+  return Object.fromEntries(Object.entries(room.props).map(([key, def]) => [def.look, buildProp(key, def, room)]));
 }
 
 export function showProps(nodes: PropNodes, state: PropState): void {
-  nodes.grandpa.closed.visible = !state.grandpa;
-  nodes.grandpa.open.visible = state.grandpa;
-  nodes.grandpa.bubble.visible = !state.grandpa;
-  nodes.candle.flame.visible = !state.candle;
-  nodes.tv.off.visible = !state.tv_button;
-  nodes.tv.on.visible = state.tv_button;
+  for (const node of Object.values(nodes)) {
+    const done = state[node.key];
+    if (node.kind === 'flame') node.flame.visible = !done;
+    else if (node.kind === 'sleeper') {
+      node.closed.visible = !done;
+      node.open.visible = done;
+      node.bubble.visible = !done;
+    } else {
+      node.off.visible = !done;
+      node.on.visible = done;
+    }
+  }
+}
+
+export function propWord(node: PropNode): string {
+  if (node.kind === 'flame') return node.flame.visible ? 'lit' : 'out';
+  if (node.kind === 'sleeper') return node.open.visible ? 'awake' : 'sleep';
+  return node.on.visible ? 'on' : 'off';
+}
+
+export interface RoomView {
+  root: THREE.Group;
+  nodes: PropNodes;
+}
+
+export function buildRoom(room: RoomDef): RoomView {
+  const root = new THREE.Group();
+  const shell = new THREE.Mesh(roomShellGeometry(room), paintedMaterial());
+  shell.receiveShadow = true;
+  const furniture = new THREE.Mesh(mergePainted(furniturePieces(room).map((p) => p.geometry)), paintedMaterial());
+  furniture.castShadow = true;
+  furniture.receiveShadow = true;
+  root.add(shell, furniture);
+  const nodes = buildPropNodes(room);
+  for (const node of Object.values(nodes)) {
+    if (node.kind === 'flame') root.add(node.stand);
+    root.add(node.root);
+  }
+  return { root, nodes };
 }

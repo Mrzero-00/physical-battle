@@ -3,8 +3,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { GOALS } from '../../src/sim/data/goals';
+import { LIVING_ROOM } from '../../src/sim/data/livingRoom';
 import { PART_ORDER, PARTS } from '../../src/sim/data/parts';
-import { FURNITURE, FURNITURE_GROUPS } from '../../src/sim/data/room';
+import { FURNITURE_GROUPS } from '../../src/sim/data/room';
+
+const { furniture: FURNITURE } = LIVING_ROOM;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -26,7 +29,8 @@ function matches(files: string[], pattern: RegExp): string[] {
 
 const FORBIDDEN = /from ['"]three|document\.|window\.|Math\.random|Date\.now|performance\.now|Math\.(sin|cos|tan|atan2|exp|pow|log|hypot)\(|\*\*/;
 const ID_BRANCH =
-  /(===|!==|case) *['"](bowling_ball|ping_pong_ball|domino_set|ramp|plank|book|seesaw|spring_pad|fan|toy_car|squeaky_duck|cat|candle_out|wake_grandpa|tv_on)['"]/;
+  /(===|!==|case) *['"](bowling_ball|ping_pong_ball|domino_set|ramp|plank|book|seesaw|spring_pad|fan|toy_car|squeaky_duck|cat|candle_out|wake_grandpa|tv_on|candle|grandpa|tv_button)['"]/;
+const PROP_NAME = /\b(props|nodes)(\.|\[['"])(candle|grandpa|tv|tv_button)\b/;
 const PART_IDS = ['bowling_ball', 'ping_pong_ball', 'domino_set', 'ramp', 'plank', 'book', 'seesaw', 'spring_pad', 'fan', 'toy_car', 'squeaky_duck', 'cat'];
 
 describe('AC-5 시뮬레이션 순수성', () => {
@@ -38,6 +42,12 @@ describe('AC-5 시뮬레이션 순수성', () => {
 describe('AC-7 데이터 정의', () => {
   test('AC-7 코드는 부품·목표 id 문자열로 분기하지 않는다', () => {
     expect(matches(walk('src'), ID_BRANCH)).toEqual([]);
+  });
+
+  test('RD-5·RD-6 거실은 목표 데이터만 가져다 쓰고, 소품을 이름으로 꺼내지 않는다', () => {
+    expect(walk('src').filter((file) => matches([file], /from '.*livingRoom'/).length > 0)).toEqual(['src/sim/data/goals.ts']);
+    expect(matches(walk('src'), PROP_NAME)).toEqual([]);
+    expect(matches(['src/sim/run.ts', 'src/render/Stage.ts'], /candle|grandpa|tv_button/)).toEqual([]);
   });
 
   test('AC-7 부품 12종, 가구 6그룹, 목표 3개가 데이터로 있다', () => {

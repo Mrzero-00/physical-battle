@@ -6,8 +6,8 @@ import { describe, expect, test } from 'vitest';
 import { CONFETTI_CAPACITY, DUST_CAPACITY, Effects } from '../../src/render/effects';
 import { bodyGroup, partStyle } from '../../src/render/meshes';
 import { buildPropNodes, showProps } from '../../src/render/room';
+import { LIVING_ROOM } from '../../src/sim/data/livingRoom';
 import { PARTS } from '../../src/sim/data/parts';
-import { PROPS } from '../../src/sim/data/room';
 
 function named(root: THREE.Object3D, name: string): THREE.Object3D {
   const node = root.getObjectByName(name);
@@ -17,7 +17,7 @@ function named(root: THREE.Object3D, name: string): THREE.Object3D {
 
 describe('AP-12 소품 상태', () => {
   test('AP-12 할아버지·촛불·TV 노드가 상태에 따라 바뀐다', () => {
-    const nodes = buildPropNodes();
+    const nodes = buildPropNodes(LIVING_ROOM);
     const group = new THREE.Group();
     group.add(nodes.grandpa.root, nodes.candle.root, nodes.tv.root);
     showProps(nodes, { grandpa: false, candle: false, tv_button: false });
@@ -48,7 +48,7 @@ function instanced(root: THREE.Object3D): THREE.InstancedMesh[] {
 
 describe('AP-13 연출 입자', () => {
   test('AP-13 InstancedMesh 두 개, 상한 160·64, 넘치게 터뜨려도 상한 안', () => {
-    const fx = new Effects();
+    const fx = new Effects(LIVING_ROOM);
     expect(instanced(fx.group)).toHaveLength(2);
     expect(CONFETTI_CAPACITY).toBeLessThanOrEqual(160);
     expect(DUST_CAPACITY).toBeLessThanOrEqual(64);
@@ -64,10 +64,10 @@ describe('AP-13 연출 입자', () => {
   });
 
   test('AP-13 색종이는 어느 목표에서든 절반 넘게 2.5초 이상 날리고 바닥에 남는다', () => {
-    const { candle, grandpa } = PROPS;
+    const { candle, grandpa } = LIVING_ROOM.props;
     const goals = [{ ...candle.base, y: candle.base.y + candle.halfHeight * 2 }, grandpa.head, { x: -4.1, y: 0.35, z: 1.5 }];
     for (const position of goals) {
-      const fx = new Effects();
+      const fx = new Effects(LIVING_ROOM);
       fx.burst(position);
       const pieces = fx.active;
       expect(pieces).toBeGreaterThanOrEqual(80);
@@ -82,7 +82,7 @@ describe('AP-13 연출 입자', () => {
   });
 
   test('AP-13 줄인 움직임이면 입자를 만들지 않는다', () => {
-    const fx = new Effects();
+    const fx = new Effects(LIVING_ROOM);
     fx.enabled = false;
     fx.burst({ x: 0, y: 1, z: 0 });
     fx.puff({ x: 0, y: 0, z: 0 }, 1);
