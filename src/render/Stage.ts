@@ -452,8 +452,8 @@ export class Stage {
     this.effects.puff(position, strength);
   }
 
-  push(entity: number, position: Vec3): void {
-    this.runVisuals.find((v) => v.entity === entity)?.person?.push(position);
+  push(entity: number, position: Vec3, tick: number): void {
+    this.runVisuals.find((v) => v.entity === entity)?.person?.push(position, tick);
   }
 
   breath(position: Vec3, yaw: number): void {

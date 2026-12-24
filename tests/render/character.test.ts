@@ -138,11 +138,13 @@ describe('AP-9 캐릭터와 포즈', () => {
     }
     bumper.root.position.set(1, 0.55, 2);
     bumper.root.rotation.set(0, -Math.PI / 2, 0);
+    let started = 0;
     const lean = (x: number) => {
-      push(1000);
-      bumper.push({ x: 1 + x, y: 0.2, z: 2.6 });
+      started += LAUNCH.pushTicks;
+      expect(push(17).mouth, '앞의 배치기가 막 끝나는 참').toBe('mouthRound');
+      bumper.push({ x: 1 + x, y: 0.2, z: 2.6 }, started);
       push(0);
-      bumper.push({ x: 1, y: 0.2, z: 2.6 });
+      bumper.push({ x: 1, y: 0.2, z: 2.6 }, started);
       push(1);
       const first = belly.position.z;
       push(12);

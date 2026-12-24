@@ -53,6 +53,7 @@ function bellyOut(ticks: number): number {
 
 export class FrozenBody {
   sincePush = Infinity;
+  private pushedAt = -Infinity;
   private side = 0;
   private readonly home: THREE.Vector3;
   private readonly rolls: boolean;
@@ -69,8 +70,9 @@ export class FrozenBody {
     return this.sincePush < LAUNCH.pushTicks;
   }
 
-  push({ x, y, z }: Vec3): void {
-    if (this.pushing) return;
+  push({ x, y, z }: Vec3, tick: number): void {
+    if (tick === this.pushedAt) return;
+    this.pushedAt = tick;
     const at = this.root.worldToLocal(new THREE.Vector3(x, y, z));
     this.side = Math.max(-BELLY_SIDE, Math.min(BELLY_SIDE, at.z));
   }

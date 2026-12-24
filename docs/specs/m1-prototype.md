@@ -317,12 +317,13 @@
   - Layout의 gx·gz·yMm·rot은 정수이고, rot은 0~23입니다.
 - [ ] AC-7 `src/sim/data/`에 다음이 데이터로 있습니다.
   - 부품 11종(5절 id)
+  - 굳은 몸의 자세 4종(`pillar`, `slope`, `bumper`, `curl`)
   - 가구 6그룹
   - 목표 3개(순서대로, 시작 물체·판정 대상·예산·★2·★3 포함)
 
   그리고 다음 명령의 출력이 비어 있습니다.
   ```
-  grep -rnE "(===|!==|case) *['\"](bowling_ball|ping_pong_ball|domino_set|ramp|plank|book|seesaw|spring_pad|fan|toy_car|squeaky_duck|candle_out|wake_grandpa|tv_on)['\"]" src
+  grep -rnE "(===|!==|case) *['\"](bowling_ball|ping_pong_ball|domino_set|ramp|plank|book|seesaw|spring_pad|fan|toy_car|squeaky_duck|pillar|slope|bumper|curl|candle_out|wake_grandpa|tv_on)['\"]" src
   ```
 - [ ] AC-8 배치 테스트가 통과합니다.
   - 겹침, 방 밖, 높이 초과, 예산 0이 거부됩니다.

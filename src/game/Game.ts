@@ -909,7 +909,7 @@ export class Game {
         if (e.strength >= 0.25) this.sfx.impact(e.strength);
         if (e.strength >= DUST_STRENGTH) this.stage.impact(e.entity, e.position, e.strength);
       } else if (e.type === 'launch') {
-        this.stage.push(e.entity, e.position);
+        this.stage.push(e.entity, e.position, sim.entities[e.entity].lastPush);
       } else if (e.type === 'squeak') {
         this.sfx.squeak();
       } else if (e.type === 'meow') {

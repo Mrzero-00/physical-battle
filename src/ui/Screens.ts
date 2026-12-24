@@ -161,6 +161,7 @@ export class Screens {
   private readonly tagSizes: Size[] = [];
   private readonly tagStack = new TagStack();
   private tagBoxes: (Box | null)[] = [];
+  private readonly poseNames: { node: HTMLElement; head: { x: number; y: number } }[] = [];
   private walls: Box[] | null = null;
   private view: Size | null = null;
   private readonly loading: HTMLElement;
@@ -484,6 +485,7 @@ export class Screens {
     this.tagBoxes.forEach((box, i) => {
       if (box) this.headTags[i].style.transform = `translate(${box.x}px, ${box.y}px)`;
     });
+    this.poseNames.forEach((_, i) => this.liftPoseName(i));
   }
 
   private measureWalls(): Box[] {
@@ -510,11 +512,18 @@ export class Screens {
   }
 
   poseName(player: number, head: { x: number; y: number } | null, label: string): void {
-    this.labels.querySelector(`.popup.p${player + 1}`)?.remove();
+    this.poseNames[player]?.node.remove();
     if (!head) return;
-    const plate = this.tagBoxes[player];
-    const y = Math.min(head.y, plate?.y ?? head.y) - TAG_GAP;
-    this.popup({ x: head.x, y }, label).classList.add('pose', `p${player + 1}`);
+    const node = this.popup(head, label);
+    node.classList.add('pose', `p${player + 1}`);
+    this.poseNames[player] = { node, head };
+    this.liftPoseName(player);
+  }
+
+  private liftPoseName(player: number): void {
+    const { node, head } = this.poseNames[player];
+    const y = Math.min(head.y, this.tagBoxes[player]?.y ?? head.y) - TAG_GAP;
+    node.style.transform = `translate(${head.x}px, ${y}px)`;
   }
 
   clearPopups(): void {

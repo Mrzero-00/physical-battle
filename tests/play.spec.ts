@@ -997,6 +997,33 @@ test('PO-9 네 명이 저마다 제 키로 굳어서 자세를 바꾸고, 돌고
   await everyone(page, 'freeze');
   expect(await bodies(), 'PO-8 다시 굳으면 마지막 자세와 각도').toEqual(all('curl', -1));
   expect((await diag(page)).session?.goals[0].freezes).toBe(8);
+
+  const behind = { player: 0, pose: 'bumper', gx: -10, gz: 11, yMm: 0, rot: 0 } as const;
+  const front = { player: 2, pose: 'curl', gx: -8, gz: 14, yMm: 0, rot: 0 } as const;
+  await loadLayout(page, { placements: [], bodies: [behind, front] });
+  await expect(page.locator('.popup')).toHaveCount(0);
+  await page.keyboard.press('KeyR');
+  await expect(page.locator('.popup.p1')).toHaveText(POSES.curl.label);
+  const watching = page.evaluate(
+    () =>
+      new Promise<{ plate: number; gap: number }[]>((resolve) => {
+        const seen: { plate: number; gap: number }[] = [];
+        const step = () => {
+          const name = document.querySelector('.popup.p1')?.getBoundingClientRect();
+          const plate = document.querySelector('.head-tag.p1')?.getBoundingClientRect();
+          if (!name || !plate) return resolve(seen);
+          seen.push({ plate: plate.top, gap: plate.top - name.bottom });
+          requestAnimationFrame(step);
+        };
+        step();
+      }),
+  );
+  await tapPad(page, 0, 'x');
+  expect(await bodies()).toEqual([{ ...behind, pose: 'curl' }, { ...front, pose: 'pillar' }]);
+  const seen = await watching;
+  const plates = seen.map((s) => s.plate);
+  expect(plates[0] - Math.min(...plates), 'PO-9 앞에서 웅크렸던 P3이 일어서며 P1의 글자 판을 밀어 올림').toBeGreaterThan(20);
+  expect(Math.min(...seen.map((s) => s.gap)), 'PO-9 떠 있는 자세 이름도 함께 올라가서 제 글자 판과 겹치지 않음').toBeGreaterThanOrEqual(0);
   expect(errors).toEqual([]);
 });
 
