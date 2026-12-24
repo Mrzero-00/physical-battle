@@ -36,6 +36,14 @@ export const ACT_SECONDS = 0.5;
 const ACTS: Mood[] = ['puff', 'stomp', 'clap'];
 const STILL_ACT = 0.3;
 
+const TIPPING = Math.cos(Math.PI / 18);
+const FROZEN_FACES: Partial<Record<Mood, Pick<FaceState, 'mouth' | 'eyes'>>> = { cheer: { mouth: 'open', eyes: 'happy' }, slump: { mouth: 'sad', eyes: 'sad' } };
+
+export function setFrozenFace(pose: THREE.Object3D, mood: Mood, look: FaceState['look']): void {
+  const tipping = new THREE.Vector3(0, 1, 0).applyQuaternion(pose.quaternion).y < TIPPING;
+  setFace(pose, { ...(FROZEN_FACES[mood] ?? { mouth: tipping ? 'round' : 'line', eyes: 'open' }), look });
+}
+
 export function beanRadius(y: number): number {
   const u = Math.max(-1, Math.min(1, (2 * y) / BODY_HEIGHT - 1));
   return BODY_RADIUS * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), BODY_POWER)), 1 / BODY_POWER) * (1 - 0.07 * u);

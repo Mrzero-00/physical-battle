@@ -1,7 +1,7 @@
 // AP-9 캐릭터·포즈 구성과 기분별 움직임 테스트
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { CharacterRig, characterGroup, type Mood } from '../../src/render/character';
+import { CharacterRig, characterGroup, setFrozenFace, type Mood } from '../../src/render/character';
 import { bodyGroup, poseStyle } from '../../src/render/meshes';
 import { FACE_COLORS, PLAYER_COLORS } from '../../src/render/palette';
 import { POSES, POSE_ORDER } from '../../src/sim/data/parts';
@@ -68,6 +68,17 @@ describe('AP-9 캐릭터와 포즈', () => {
       const group = bodyGroup(POSES[pose].bodies[0], poseStyle(pose, 1));
       for (const name of FACE_NODES) expect(find(group, name), `${pose} ${name}`).toBeTruthy();
     }
+  });
+
+  test('HD-2 굳은 사람은 넘어지기 시작하면 입이 동그래지고, 결과 화면에서는 환호하거나 실망한다', () => {
+    const mouth = (mood: Mood, degrees: number) => {
+      const group = bodyGroup(POSES.pillar.bodies[0], poseStyle('pillar', 0));
+      group.rotation.set(0, 1, (degrees * Math.PI) / 180);
+      setFrozenFace(group, mood, { y: 0, z: 0 });
+      return ['mouthLine', 'mouthRound', 'mouthOpen', 'mouthSad', 'mouthSmile'].filter((name) => find(group, name).visible);
+    };
+    expect([0, 9, -11, 90].map((degrees) => mouth('watch', degrees))).toEqual([['mouthLine'], ['mouthLine'], ['mouthRound'], ['mouthRound']]);
+    expect([mouth('cheer', 90), mouth('slump', 90)]).toEqual([['mouthOpen'], ['mouthSad']]);
   });
 
   test('걷기는 튀고 눌리며, 환호는 높이 뛰고, 실망은 낮아진다', () => {

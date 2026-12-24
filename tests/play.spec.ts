@@ -880,6 +880,29 @@ test('GD-4~GD-7·GD-9 혼자 시작해 시간이 다 된 작동을 수리하고,
   expect(errors).toEqual([]);
 });
 
+test('HD-3 네 명이 공이 가는 길에 줄지어 굳으면 사람 도미노가 되어 차례로 넘어진다', async ({ page }) => {
+  test.setTimeout(15_000);
+  const errors = collectErrors(page);
+  await installPads(page);
+  await openGame(page);
+  await joinParty(page, ['kb-left', 'kb-right', 'pad0', 'pad1']);
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  const row: Layout = { placements: [], bodies: [0, 1, 2, 3].map((player) => ({ player, pose: 'pillar' as const, gx: -8 + player * 4, gz: -8, yMm: 0, rot: 0 })) };
+  await startRun(page, row, 1);
+  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.run?.chain.length ?? 0) >= 3);
+  await shot(page, 'human-domino', PARTY);
+  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.run?.chain.length ?? 0) >= 4);
+  expect((await diag(page)).run?.chain, 'HD-3 앞사람부터 차례로').toEqual([1, 2, 3, 4].map((n) => `P${n} 기둥 몸`));
+  await setSpeed(page, 8);
+  await waitPhase(page, 'result');
+  expectSameRun(await diag(page), simulate(await loadRapier(), GOALS[0], row), 'HD-3 화면과 Node의 결과가 같음');
+  await shot(page, 'human-domino-end', PARTY);
+  expect(errors).toEqual([]);
+});
+
 test('PT-9~PT-12 네 명이 참가해서 한 판을 끝까지 하고 바로 다시 시작한다', async ({ page }) => {
   test.setTimeout(40_000);
   const errors = collectErrors(page);

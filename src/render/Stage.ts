@@ -8,9 +8,9 @@ import { PROPS, ROOM } from '../sim/data/room';
 import { gridPosition, type Layout } from '../sim/layout';
 import { vec, type Quat, type Vec3 } from '../sim/math';
 import type { PropState, RunSim } from '../sim/run';
-import { CharacterRig, type Mood } from './character';
+import { CharacterRig, setFrozenFace, type Mood } from './character';
 import { Effects } from './effects';
-import { bodyGroup, cachedGeometry, fixtureGroup, ghostMaterial, mergePainted, paintedMaterial, partStyle, placeGroup, poseStyle, setFace, solidGroup } from './meshes';
+import { bodyGroup, cachedGeometry, fixtureGroup, ghostMaterial, mergePainted, paintedMaterial, partStyle, placeGroup, poseStyle, solidGroup } from './meshes';
 import { CLIP_CARD, CLIP_SIZE, fitClip } from './clipOverlay';
 import { LIGHT_COLORS, LIGHT_LEVELS, PART_COLORS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from './palette';
 import { buildPropNodes, candleDishGeometry, furniturePieces, roomShellGeometry, showProps, type PropNodes } from './room';
@@ -530,7 +530,7 @@ export class Stage {
       look.y = clamp(d.y * 0.04, 0.026);
       look.z = clamp(d.z * 0.04, 0.026);
     }
-    setFace(pose, { mouth: mood === 'cheer' ? 'open' : mood === 'slump' ? 'sad' : 'line', eyes: mood === 'cheer' ? 'happy' : mood === 'slump' ? 'sad' : 'open', look });
+    setFrozenFace(pose, mood, look);
   }
 
   private updateProps(dt: number): void {

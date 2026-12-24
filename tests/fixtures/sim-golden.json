@@ -1,6 +1,6 @@
 [
   {"name":"선풍기 바람","goal":"candle_out","hash":"bfd26627","endTick":530,"successTick":440,"stages":1,"reason":"wind","starCount":1},
-  {"name":"도미노 두 줄 → 기둥 몸 → 선풍기","goal":"candle_out","hash":"78bbc3d0","endTick":358,"successTick":268,"stages":4,"reason":"wind","starCount":3},
+  {"name":"도미노 두 줄 → 기둥 몸 → 선풍기","goal":"candle_out","hash":"9e72c58a","endTick":338,"successTick":248,"stages":4,"reason":"wind","starCount":3},
   {"name":"스프링으로 불꽃 직격","goal":"candle_out","hash":"844fc6e0","endTick":533,"successTick":443,"stages":1,"reason":"flame","starCount":1},
   {"name":"스프링으로 촛불 쓰러뜨리기","goal":"candle_out","hash":"71186d6e","endTick":531,"successTick":441,"stages":1,"reason":"tilt","starCount":1},
   {"name":"날아가는 자동차","goal":"wake_grandpa","hash":"49146d3a","endTick":226,"successTick":136,"stages":1,"reason":"impact","starCount":2},
