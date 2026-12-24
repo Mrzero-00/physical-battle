@@ -446,6 +446,16 @@ test('GD-2 굳을 자리가 있는지가 실제로 굳는지와 같다', () => {
   expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(3);
 });
 
+test('GD-2 굳을 자리를 잴 때는 내 몸만 빼고 본다', () => {
+  const build = new BuildState(GOALS[0], 2);
+  const [first, second] = [0, 1].map((index) => ({ ...spawnCharacter(index), x: 0, z: 1.5, fx: 1, fz: 0 }));
+  expect([build.canFreeze(1, second), build.freeze(0, first).feedback]).toEqual([true, 'freeze']);
+  expect([build.canFreeze(1, second), build.freeze(1, second).feedback], '남이 굳은 자리').toEqual([false, 'reject']);
+  second.x = 2;
+  expect([build.freeze(1, second).feedback, build.players[1].pose, build.pressesToRelease(1, second)], '내가 굳은 자리').toEqual(['freeze', 'pillar', 2]);
+  expect([build.freeze(1, second).feedback, build.players[1].pose, build.pressesToRelease(1, second)]).toEqual(['freeze', 'slope', 1]);
+});
+
 test('GD-3 풀릴 때까지 남은 누름 수가 실제로 누르는 수와 같다', () => {
   const [goal] = GOALS;
   const spots = [[0, 1.5], [-4.6, -3.6], [4.6, 3.6], [-1.5, 1.75], [2.25, 0.5], [0, -1.5], [-3.6, 1.9], [3.3, -2.6]];

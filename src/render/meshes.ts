@@ -475,7 +475,7 @@ export interface FaceState {
   look: { y: number; z: number };
 }
 
-const MOUTHS = { mouthSmile: 'smile', mouthOpen: 'open', mouthSad: 'sad', mouthLine: 'line', mouthRound: 'round' };
+const MOUTHS: Record<string, FaceState['mouth']> = { mouthSmile: 'smile', mouthOpen: 'open', mouthSad: 'sad', mouthLine: 'line', mouthRound: 'round' };
 const EYE_NODES: Record<string, EyeMode[]> = {
   eye: ['open', 'sad'],
   pupil: ['open', 'sad'],
@@ -498,6 +498,10 @@ export function setFace(root: THREE.Object3D, state: FaceState): void {
       if (home) node.position.set(home.x, home.y + state.look.y, home.z + state.look.z);
     }
   }
+}
+
+export function shownMouth(root: THREE.Object3D): FaceState['mouth'] | null {
+  return Object.entries(MOUTHS).find(([name]) => root.getObjectByName(name)?.visible)?.[1] ?? null;
 }
 
 type DecorFn = (b: DecorBuilder) => void;

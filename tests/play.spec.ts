@@ -893,13 +893,20 @@ test('HD-3 네 명이 공이 가는 길에 줄지어 굳으면 사람 도미노�
   await waitPhase(page, 'build');
   const row: Layout = { placements: [], bodies: [0, 1, 2, 3].map((player) => ({ player, pose: 'pillar' as const, gx: -8 + player * 4, gz: -8, yMm: 0, rot: 0 })) };
   await startRun(page, row, 1);
-  await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.run?.chain.length ?? 0) >= 3);
+  const mouths = await page.waitForFunction(() => {
+    const d = window.__THREE_GAME_DIAGNOSTICS__;
+    return (d?.run?.chain.length ?? 0) >= 3 && d?.art.characters.map((c) => c.mouth);
+  });
+  const [first, second, , last] = (await mouths.jsonValue()) || [];
+  expect([first, second, last], 'HD-2 넘어지는 사람만 입이 동그래짐').toEqual(['round', 'round', 'line']);
   await shot(page, 'human-domino', PARTY);
   await page.waitForFunction(() => (window.__THREE_GAME_DIAGNOSTICS__?.run?.chain.length ?? 0) >= 4);
   expect((await diag(page)).run?.chain, 'HD-3 앞사람부터 차례로').toEqual([1, 2, 3, 4].map((n) => `P${n} 기둥 몸`));
   await setSpeed(page, 8);
   await waitPhase(page, 'result');
-  expectSameRun(await diag(page), simulate(await loadRapier(), GOALS[0], row), 'HD-3 화면과 Node의 결과가 같음');
+  const ended = await diag(page);
+  expectSameRun(ended, simulate(await loadRapier(), GOALS[0], row), 'HD-3 화면과 Node의 결과가 같음');
+  expect(ended.art.characters.map((c) => c.mouth), 'HD-2 결과 화면에서는 넘어져 있어도 실망').toEqual(Array(4).fill('sad'));
   await shot(page, 'human-domino-end', PARTY);
   expect(errors).toEqual([]);
 });

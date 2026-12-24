@@ -10,7 +10,7 @@ import { vec, type Quat, type Vec3 } from '../sim/math';
 import type { PropState, RunSim } from '../sim/run';
 import { CharacterRig, setFrozenFace, type Mood } from './character';
 import { Effects } from './effects';
-import { bodyGroup, cachedGeometry, fixtureGroup, ghostMaterial, mergePainted, paintedMaterial, partStyle, placeGroup, poseStyle, solidGroup } from './meshes';
+import { bodyGroup, cachedGeometry, fixtureGroup, ghostMaterial, mergePainted, paintedMaterial, partStyle, placeGroup, poseStyle, shownMouth, solidGroup, type FaceState } from './meshes';
 import { CLIP_CARD, CLIP_SIZE, fitClip } from './clipOverlay';
 import { LIGHT_COLORS, LIGHT_LEVELS, PART_COLORS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from './palette';
 import { buildPropNodes, candleDishGeometry, furniturePieces, roomShellGeometry, showProps, type PropNodes } from './room';
@@ -50,6 +50,7 @@ export interface ArtCharacter {
   lift: number;
   blinks: number;
   eyesOpen: boolean;
+  mouth: FaceState['mouth'] | null;
   faceCamera: number;
   faceMove: number;
   head: ScreenPoint | null;
@@ -691,6 +692,7 @@ export class Stage {
     const view = this.views[i];
     const visible = rig.root.visible;
     const frozen = Boolean(view?.visible && view.frozen);
+    const body = frozen ? this.poses[i] : rig.root;
     const dir = rig.direction();
     let head: Vec3 | null = null;
     if (visible) head = vec(rig.root.position.x, rig.headHeight(), rig.root.position.z);
@@ -703,6 +705,7 @@ export class Stage {
       lift: visible ? rig.lift : 0,
       blinks: rig.blinks,
       eyesOpen: visible ? rig.eyesOpen : true,
+      mouth: body ? shownMouth(body) : null,
       faceCamera: dir.x * Math.cos(CAMERA_YAW) - dir.z * Math.sin(CAMERA_YAW),
       faceMove: view ? dir.x * Math.cos(view.gameYaw) - dir.z * Math.sin(view.gameYaw) : 1,
       head: head ? this.project(head) : null,
