@@ -179,6 +179,8 @@ describe('GD-8 이름표가 튀지 않는다', () => {
       return path.map(([x, y], f) => nameOf(layoutClip({ ...RUN, heads: [{ x, y }] }, measure, f / 60, labels), 0) !== undefined);
     };
     expect(shown([[1180, 715], [1220, 730], [1262, 715]]), '나간 자리에서 멀리 돌아옴').toEqual([true, false, true]);
+    expect(shown([[1180, 400], [1300, 400], [1262, 400]]), '오른쪽으로 나갔다 돌아옴').toEqual([true, false, true]);
+    expect(shown([[100, 400], [-20, 400], [18, 400]]), '왼쪽으로 나갔다 돌아옴').toEqual([true, false, true]);
     expect(shown([[1160, 130], [1160, -5], [640, 300]]), '판에 가려진 채 나감').toEqual([false, false, true]);
     expect(shown([[1160, 130], [1160, -5], [1160, 130], [640, 300]]), '판에 가려지는 자리로 돌아오면 그때부터 다시 셈').toEqual([false, false, false, false]);
   });
