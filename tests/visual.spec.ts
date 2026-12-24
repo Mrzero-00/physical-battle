@@ -224,6 +224,7 @@ test('RD-10·RD-11 방을 바꾸면 그 방의 소품이 처음 모습으로 서
       const [tiny, bell] = [tinyGoal('lamp', starter), tinyGoal('bell', starter, bellRoom)];
       const all = (goal: typeof tiny, on: boolean) => Object.fromEntries(Object.keys(goal.room.props).map((key) => [key, on]));
       const look = () => ({ props: stage.artState().props, particles: stage.artState().fx.active });
+      const candle = () => stage.view.nodes.candle.root.position.toArray();
       const flames = () => {
         const found: string[] = [];
         stage.scene.traverse((o: { name: string; uuid: string }) => o.name === 'flame' && found.push(o.uuid));
@@ -236,7 +237,20 @@ test('RD-10·RD-11 방을 바꾸면 그 방의 소품이 처음 모습으로 서
       stage.setGoal(tiny);
       stage.settleCamera();
       const entered = look();
+      stage.setGoal(tinyGoal('guard', starter));
+      const marked = stage.glowRings[1].position.toArray();
+      stage.setGoal(tiny);
+      stage.update(1 / 60);
+      const hop = stage.view.nodes.grandpa.body.position.y;
+      const lamp = [candle()];
+      stage.view.nodes.candle.root.position.set(0, 0, 0);
+      stage.stopRun();
+      lamp.push(candle());
       const bounds = stage.roomBounds();
+      const { minX, maxX, minZ, maxZ, wallHeight } = tiny.room;
+      const at = (x: number, y: number, z: number) => stage.project({ x, y, z });
+      const corners = { top: at(minX - 0.15, wallHeight, minZ - 0.15), low: at(maxX, -0.2, maxZ), left: at(minX, -0.2, maxZ), right: at(maxX, -0.2, minZ) };
+      const floor = stage.floorEdge();
       const points = Object.entries<{ view: object[] }>(tiny.room.props).map(([key, { view }]) => [stage.targetPoint(key), stage.project(view[0])]);
       stage.setProps(all(tiny, true));
       const on = look().props;
@@ -265,7 +279,7 @@ test('RD-10·RD-11 방을 바꾸면 그 방의 소품이 처음 모습으로 서
           memory.push({ ...stage.renderer.info.memory });
         }
       }
-      return { before, entered, bounds, points, on, paper, home, sameRoom, rung, reset, memory };
+      return { before, entered, marked, hop, lamp, bounds, corners, floor, points, on, paper, home, sameRoom, rung, reset, memory };
     },
     { paths: ['/src/render/Stage.ts', '/src/sim/data/goals.ts', TINY], starter: BALL },
   );
@@ -277,6 +291,13 @@ test('RD-10·RD-11 방을 바꾸면 그 방의 소품이 처음 모습으로 서
   expect(seen.bounds.maxX).toBeLessThanOrEqual(1280);
   expect(seen.bounds.maxY).toBeLessThanOrEqual(720);
   expect(seen.bounds.maxY - seen.bounds.minY, '카메라가 그 방에 맞춤').toBeGreaterThan(600);
+  expect(seen.bounds.minY, '그 방의 벽 높이').toBeCloseTo(seen.corners.top.y, 3);
+  expect(seen.bounds.maxY, '그 방의 바닥 앞 모서리').toBeCloseTo(seen.corners.low.y, 3);
+  for (const side of ['left', 'right'] as const) expect(Math.hypot(seen.floor[side].x - seen.corners[side].x, seen.floor[side].y - seen.corners[side].y), `바닥의 ${side} 모서리`).toBeLessThan(25);
+  expect(seen.hop, '앞 방에서 놀란 것이 남지 않음').toBe(0);
+  const { guard, lamp } = TINY_ROOM.props;
+  [guard.mark.x, guard.mark.y + 0.03, guard.mark.z].forEach((value, i) => expect(seen.marked[i], '목표 표시 자리').toBeCloseTo(value, 5));
+  for (const spot of seen.lamp) [lamp.base.x, lamp.base.y + lamp.halfHeight, lamp.base.z].forEach((value, i) => expect(spot[i], '초가 서는 자리').toBeCloseTo(value, 5));
   for (const [target, view] of seen.points) expect(target).toEqual(view);
   expect(seen.on).toEqual({ tv: 'on', grandpa: 'awake', candle: 'out' });
   expect(seen.paper.length).toBeGreaterThan(50);
@@ -315,9 +336,22 @@ test('RD-13 소품이 단추 하나뿐인 작은 방에서도 게임이 끝까�
   const corner = (await diag(page)).player.position;
   expect(corner.x, '왼쪽 벽').toBeCloseTo(BELL_ROOM.minX + 0.28, 2);
   expect(corner.z, '뒷벽').toBeCloseTo(BELL_ROOM.minZ + 0.28, 2);
+  await hold(page, ['KeyD'], 1500);
+  expect((await diag(page)).player.position.x, '작업대에 걸림').toBeCloseTo(BELL_ROOM.furniture[0].box.min.x - 0.28, 2);
   await hold(page, ['Space'], 800);
   await waitPhase(page, 'result');
-  expect((await diag(page)).run, '단추가 눌림').toMatchObject({ success: true });
+  const ended = await diag(page);
+  expect(ended.run, '단추가 눌림').toMatchObject({ success: true });
+  expect(ended.player.position, '그 방의 구경 자리').toMatchObject({ x: BELL_ROOM.spectatorHomes[0].x, z: BELL_ROOM.spectatorHomes[0].z });
   await expect(page.locator('.float-label.zzz')).toBeHidden();
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setState('title'));
+  await waitPhase(page, 'title');
+  const { camera: titleCamera, art } = await settleCamera(page);
+  const { left, front, right } = titleCamera.floor;
+  const [width, depth] = [BELL_ROOM.maxX - BELL_ROOM.minX + 0.2, BELL_ROOM.maxZ - BELL_ROOM.minZ + 0.2];
+  BELL_ROOM.titleSpots.forEach((spot, i) => {
+    const [across, back] = [(BELL_ROOM.maxX + 0.05 - spot.x) / width, (BELL_ROOM.maxZ + 0.05 - spot.z) / depth];
+    expect(art.characters[i].head?.x, `시작 화면의 ${i + 1}번 자리`).toBeCloseTo(front.x + across * (left.x - front.x) + back * (right.x - front.x), 0);
+  });
   expect(errors).toEqual([]);
 });

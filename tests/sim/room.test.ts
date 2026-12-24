@@ -51,14 +51,17 @@ describe('RD-7 방 데이터 규칙', () => {
   });
 });
 
+const g = tinyGoal('lamp', BALL);
+
 describe('RD-8 가짜 방의 배치와 벽', () => {
-  const g = tinyGoal('lamp', BALL);
 
   test('RD-8 방 밖·겹침·금지 구역·높이 초과가 거부된다', () => {
     const layout = emptyLayout();
     expect(checkPlacement('book', 13, 2, 0, goal('tv_on'), layout).ok, '거실에서는 방 안').toBe(true);
-    expect(checkPlacement('book', 13, 2, 0, g, layout).problem).toBe('bounds');
-    expect(checkPlacement('book', 0, 11, 0, g, layout).problem).toBe('bounds');
+    for (const [name, gx, gz, dx, dz] of [['오른쪽', 11, 2, 1, 0], ['왼쪽', -11, -4, -1, 0], ['앞', 0, 9, 0, 1], ['뒤', 3, -9, 0, -1]] as const) {
+      expect(checkPlacement('book', gx, gz, 0, g, layout), `${name} 끝 안쪽`).toMatchObject({ ok: true, y: 0 });
+      expect(checkPlacement('book', gx + dx, gz + dz, 0, g, layout).problem, `${name} 끝 바깥`).toBe('bounds');
+    }
     expect(checkPlacement('book', -2, -8, 0, g, layout).problem, '등불 자리').toBe('blocked');
     expect(checkPlacement('book', 11, 6, 0, g, layout), '1.3 m 선반 위').toMatchObject({ y: 1.3, problem: 'height' });
     expect(checkPlacement('fan', -5, -8, 0, g, layout), '작업대 위의 1 m 선풍기').toMatchObject({ y: 0.6, problem: 'height' });
@@ -72,7 +75,7 @@ describe('RD-8 가짜 방의 배치와 벽', () => {
     expect(checkPlacement('book', 0, -1, 0, g, emptyLayout())).toMatchObject({ ok: true, y: 0 });
   });
 
-  test('RD-8 네 벽으로 던진 공이 벽까지 가고 방을 나가지 않는다', async () => {
+  test('RD-8 네 벽과 천장으로 던진 공이 거기까지 가고 방을 나가지 않는다', async () => {
     const R = await rapier();
     const reach = (from: Vec3, velocity: Vec3) => {
       const sim = new RunSim(R, tinyGoal('lamp', ball(from, velocity)), emptyLayout());
@@ -83,12 +86,13 @@ describe('RD-8 가짜 방의 배치와 벽', () => {
         if (body) seen.push({ ...body.translation() });
       }
       sim.dispose();
-      return { maxX: Math.max(...seen.map((p) => p.x)), minX: Math.min(...seen.map((p) => p.x)), maxZ: Math.max(...seen.map((p) => p.z)), minZ: Math.min(...seen.map((p) => p.z)) };
+      return { maxY: Math.max(...seen.map((p) => p.y)), maxX: Math.max(...seen.map((p) => p.x)), minX: Math.min(...seen.map((p) => p.x)), maxZ: Math.max(...seen.map((p) => p.z)), minZ: Math.min(...seen.map((p) => p.z)) };
     };
     expect(reach(vec(0, 0.5, 0.4), vec(8, 0, 0)).maxX).toBeCloseTo(TINY_ROOM.maxX - 0.2, 1);
     expect(reach(vec(0, 0.5, -0.5), vec(-8, 0, 0)).minX).toBeCloseTo(TINY_ROOM.minX + 0.2, 1);
     expect(reach(vec(-1, 0.5, 0), vec(0, 0, 8)).maxZ).toBeCloseTo(TINY_ROOM.maxZ - 0.2, 1);
     expect(reach(vec(1, 0.5, 0), vec(0, 0, -8)).minZ).toBeCloseTo(TINY_ROOM.minZ + 0.2, 1);
+    expect(reach(vec(0, 0.5, 0.4), vec(0, 12, 0)).maxY).toBeCloseTo(TINY_ROOM.ceiling - 0.2, 1);
   });
 });
 
@@ -102,14 +106,49 @@ const CASES: { reason: JudgeReason; target: string; starter: StarterDef; layout?
   { reason: 'tilt', target: 'lamp', starter: ball(vec(-0.125, 0.7, -2.1), vec(-3, 0, 0)) },
 ];
 
+const { guard, lamp } = TINY_ROOM.props;
+const SPOTS: Record<string, Vec3> = { bell: vec(-2.35, 0.225, 1.1), guard: guard.head, lamp: vec(lamp.base.x, lamp.base.y + lamp.halfHeight * 2 + 0.08, lamp.base.z) };
+
 describe('RD-9 가짜 방의 판정', () => {
   test.each(CASES)('RD-9 $reason 이유로 $target 목표를 이루고, 다시 돌려도 같다', async ({ reason, target, starter, layout = emptyLayout() }) => {
     const R = await rapier();
-    const g = tinyGoal(target, starter);
-    const { outcome, events } = run(R, g, layout);
+    const tiny = tinyGoal(target, starter);
+    const { outcome, events } = run(R, tiny, layout);
     expect(outcome).toMatchObject({ success: true, reason });
     expect(events.find((e) => e.type === 'prop')).toMatchObject({ prop: target, reason });
-    expect(run(R, g, layout).outcome.hash).toBe(outcome.hash);
+    const goal = events.find((e) => e.type === 'goal');
+    const away = goal ? Math.hypot(goal.position.x - SPOTS[target].x, goal.position.y - SPOTS[target].y, goal.position.z - SPOTS[target].z) : Infinity;
+    if (reason === 'tilt') expect(away, '넘어진 불꽃을 따라감').toBeGreaterThan(0.1);
+    else expect(away, '축하할 자리').toBeLessThan(0.02);
+    expect(run(R, tiny, layout).outcome.hash).toBe(outcome.hash);
+  });
+
+  test('RD-9 소품은 방에 적힌 순서와 크기로 만든다', async () => {
+    const sim = new RunSim(await rapier(), g, emptyLayout());
+    expect(sim.entities.filter((e) => e.role === 'prop').map((e) => e.key)).toEqual(Object.keys(TINY_ROOM.props));
+    const sizes: number[][] = [];
+    sim.world.forEachCollider((c) => {
+      const { x, y, z } = c.parent()?.translation() ?? { x: 0, y: 0, z: 0 };
+      if (!c.isSensor() && [guard.center, vec(lamp.base.x, lamp.base.y + lamp.halfHeight, lamp.base.z)].some((p) => Math.hypot(x - p.x, y - p.y, z - p.z) < 0.001)) sizes.push([c.radius(), c.halfHeight()]);
+    });
+    sim.dispose();
+    [guard.radius, guard.halfHeight, lamp.radius, lamp.halfHeight].forEach((value, i) => expect(sizes.flat()[i]).toBeCloseTo(value, 5));
+    expect(sizes).toHaveLength(2);
+  });
+
+  test('RD-9 한 틱에 이유가 겹치면 불꽃이 기울기보다, 건드림이 쿵보다 먼저다', async () => {
+    const R = await rapier();
+    expect(run(R, tinyGoal('guard', ball(vec(guard.head.x, 2.6, guard.head.z), vec(0, 0, 0))), emptyLayout()).outcome.reason).toBe('touch');
+    const sim = new RunSim(R, tinyGoal('lamp', ball(vec(lamp.base.x + 0.255, lamp.base.y, lamp.base.z), vec(0, 0, 0))), emptyLayout());
+    const [starter, candle] = ['starter', 'lamp'].map((key) => sim.entities.find((e) => e.key === key)?.bodies[0].body);
+    sim.step();
+    expect(sim.reason, '초에 닿기만 함').toBeNull();
+    candle?.setRotation({ x: 0, y: 0, z: 0.5, w: Math.sqrt(0.75) }, true);
+    const { x = 0, y = 0, z = 0 } = candle?.translation() ?? {};
+    starter?.setTranslation({ x: x - 0.225, y: y + 0.13, z }, true);
+    sim.step();
+    expect(sim.reason).toBe('flame');
+    sim.dispose();
   });
 
   test('RD-9 소품이 단추 하나뿐인 방에서는 선풍기와 오리가 작동해도 끝까지 가고 단추로 성공한다', async () => {
