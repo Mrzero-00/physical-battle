@@ -568,11 +568,10 @@ export class Game {
       const p = this.build.players[i];
       this.moving[i] = !p.pose && this.walk(i, dt);
       this.touched[i] = this.moving[i] || intent.action || intent.rotLeft || intent.rotRight || intent.cycle || intent.freeze;
-      if (intent.rotLeft && this.build.rotate(i, -1) === 'rotate') this.guide.did(i, 'rotate');
-      if (intent.rotRight && this.build.rotate(i, 1) === 'rotate') this.guide.did(i, 'rotate');
-      const { kind } = p;
+      const { kind, rot } = p;
+      if (intent.rotLeft) this.build.rotate(i, -1);
+      if (intent.rotRight) this.build.rotate(i, 1);
       if (intent.cycle) this.build.cycle(i);
-      if (p.kind !== kind) this.guide.did(i, 'cycle');
       if (intent.freeze) {
         const result = this.build.freeze(i, c);
         if (result.feedback === 'freeze') {
@@ -588,7 +587,11 @@ export class Game {
           this.sfx.place('pick');
         } else this.sfx.place('reject');
       }
-      this.build.updateGhost(i, c);
+      const ghost = this.build.updateGhost(i, c);
+      if (ghost && ghost.state !== 'pick') {
+        if (p.rot !== rot) this.guide.did(i, 'rotate');
+        if (p.kind !== kind) this.guide.did(i, 'cycle');
+      }
       this.holdTime[i] = intent.runHeld ? this.holdTime[i] + dt : 0;
     }
     for (let i = 0; i < this.mode; i++) {
@@ -634,7 +637,9 @@ export class Game {
           device: lastUsed(this.roster[i]?.devices.filter(this.isConnected) ?? [], (d) => this.input.usedAt(d)),
           releasePresses: this.build.pressesToRelease(i, this.characters[i]),
           partsLeft,
-          badSpot: ghost?.state === 'reject' && partsLeft > 0,
+          badSpot: partsLeft > 0 && ghost !== null && ghost.state !== 'place',
+          noRoom: !this.build.canFreeze(i, this.characters[i]),
+          moving: this.moving[i],
           nudge: this.aims[i]?.result ?? null,
         };
       }),

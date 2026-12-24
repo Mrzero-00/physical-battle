@@ -172,11 +172,17 @@ export class BuildState {
     return { feedback: 'reject', snapped: null };
   }
 
+  canFreeze(i: number, c: Character): boolean {
+    return this.posesThatFit(i, c, POSE_ORDER).length > 0;
+  }
+
   pressesToRelease(i: number, c: Character): number {
     const { pose } = this.players[i];
-    if (!pose) return 0;
-    const later = POSE_ORDER.slice(POSE_ORDER.indexOf(pose) + 1);
-    return 1 + later.filter((next) => checkPose(next, toGrid(c.x), toGrid(c.z), facingRot(c), this.goal, this.layout, i).ok).length;
+    return pose ? 1 + this.posesThatFit(i, c, POSE_ORDER.slice(POSE_ORDER.indexOf(pose) + 1)).length : 0;
+  }
+
+  private posesThatFit(i: number, c: Character, poses: PoseKind[]): PoseKind[] {
+    return poses.filter((pose) => checkPose(pose, toGrid(c.x), toGrid(c.z), facingRot(c), this.goal, this.layout, i).ok);
   }
 
   budget(kind: PartKind): number {

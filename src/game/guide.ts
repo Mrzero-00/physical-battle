@@ -17,6 +17,8 @@ export interface Seat {
   releasePresses: number;
   partsLeft: number;
   badSpot: boolean;
+  noRoom: boolean;
+  moving: boolean;
   nudge: NudgeResult | null;
 }
 
@@ -34,7 +36,8 @@ interface Progress {
   done: Set<GuideStep>;
   shown: Map<GuideStep, number>;
   walked: number;
-  rejected: boolean;
+  still: number;
+  stuck: boolean;
   puffLeft: number;
 }
 
@@ -43,6 +46,7 @@ const STEP_SECONDS = 6;
 const EXTRA_PIECES = 2;
 const RUN_SECONDS = 60;
 const PUFF_SECONDS = 0.5;
+const STILL_SECONDS = 0.3;
 
 const HINTS: Record<GuideStep, { text: string; key: KeyAction | null }> = {
   walk: { text: '걷기', key: 'move' },
@@ -56,6 +60,7 @@ const HINTS: Record<GuideStep, { text: string; key: KeyAction | null }> = {
   mark: { text: '빨간 표시로!', key: null },
 };
 const BLOCKED: { text: string; key: KeyAction } = { text: '빈 곳으로', key: 'move' };
+const NEEDS: Partial<Record<GuideStep, 'badSpot' | 'noRoom'>> = { place: 'badSpot', cycle: 'badSpot', rotate: 'badSpot', freeze: 'noRoom' };
 
 export class Guide {
   private readonly progress: Progress[];
@@ -63,7 +68,7 @@ export class Guide {
   private ran = false;
 
   constructor(players: number) {
-    this.progress = Array.from({ length: players }, () => ({ done: new Set(), shown: new Map(), walked: 0, rejected: false, puffLeft: 0 }));
+    this.progress = Array.from({ length: players }, () => ({ done: new Set(), shown: new Map(), walked: 0, still: 0, stuck: false, puffLeft: 0 }));
   }
 
   get placed(): boolean {
@@ -81,7 +86,7 @@ export class Guide {
   }
 
   rejected(player: number): void {
-    this.progress[player].rejected = true;
+    this.progress[player].stuck = true;
   }
 
   ranByHand(): void {
@@ -94,12 +99,14 @@ export class Guide {
     if (building && (scene.pieces >= scene.seats.length + EXTRA_PIECES || scene.secondsLeft <= RUN_SECONDS)) this.runOpen = true;
     return scene.seats.map((seat, i) => {
       const p = this.progress[i];
-      p.rejected &&= seat.badSpot;
+      p.still = seat.moving ? 0 : p.still + dt;
       if (!seat.device) return null;
       const step = building ? this.buildStep(p, seat, scene.kindsLeft) : this.helpStep(p, seat, scene.lastChance, dt);
       if (!step) return null;
-      p.shown.set(step, (p.shown.get(step) ?? 0) + dt);
-      const { text, key } = step === 'place' && p.rejected ? BLOCKED : HINTS[step];
+      const need = NEEDS[step];
+      p.stuck = need !== undefined && seat[need] && (p.stuck || p.still >= STILL_SECONDS);
+      if (!p.stuck || this.runOpen) p.shown.set(step, (p.shown.get(step) ?? 0) + dt);
+      const { text, key } = p.stuck ? BLOCKED : HINTS[step];
       const keys = key ? keysOf(seat.device, key) : [];
       return { step, text, keys: step === 'release' ? Array.from({ length: seat.releasePresses }, () => keys[0]) : keys, pad: DEVICES[seat.device].pad !== null };
     });
