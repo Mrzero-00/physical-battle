@@ -52,7 +52,7 @@ type PropDef = FlameDef | SleeperDef | ButtonDef;
 | 방 바꾸기 | 첫 방은 `new Stage(canvas, room)`. `setGoal`에서 방이 달라졌을 때만 앞 방을 빼서 해제하고, 새 방을 처음 모습으로 만들고, `Effects`의 방을 바꾸고, 입자와 깜짝 뛰기를 지우고, `resize()` | 생성자의 카메라 맞춤이 방의 크기를 씀(`Stage.ts:212`). `Effects`를 빠뜨리면 주방의 색종이가 거실 가구 높이에 앉음(`effects.ts:40`) |
 | 해제 | 그 방이 새로 만든 지오메트리와 재질만. 가르는 일은 캐시를 가진 `meshes.ts`의 함수 하나가 함 | `cachedGeometry` `solidMaterial` `paintedMaterial`에서 온 것은 부품과 캐릭터도 씀 |
 | 새 인자 | `room`을 맨 뒤에 더함(`spawnCharacter` `moveCharacter` `landingHeight` `Effects` `Stage`). 모양을 만드는 함수는 방이나 소품 정의를 받음. `goal`을 받는 함수는 그대로 | 기존 테스트는 인자만 늘어남 |
-| 옮기지 않는 값 | 가구와 소품의 `color`, 소품의 `icon` | 읽는 곳이 없고, 색은 `palette.ts`에만 둠 |
+| 옮기지 않는 값 | 가구와 소품의 `color`, 소품의 `icon`. 소품 엔티티의 `kind`는 이름 대신 판정 종류(`flame` 등) | 소품의 셋을 읽는 곳이 없고, 색은 `palette.ts`에만 둠 |
 | 방의 규칙 | 바닥 한가운데가 원점이고 10×8 m 이하. 한 방에 같은 `look`의 소품은 하나, `sleeper`도 하나. 고정 소품은 id가 같으면 모양도 같음 | 카메라 중심과 그림자(`Stage.ts:67·233`), 구경하는 사람의 눈길(`Game.ts:306`), 진단 이름, `Zzz`, 모양 캐시(`meshes.ts:363`)가 여기에 기대고 있음 |
 | 방의 크기 | 주방과 생일 파티도 10×8 m 안에 만듦 | 방이 커지면 네 명의 캐릭터가 작아져 찾기 어려워짐. 카메라와 그림자를 방마다 정하지 않아도 됨 |
 | 비교 스크립트 | 바꾸기 전과 뒤를 견주는 스크립트는 저장소에 넣지 않고, 검수할 때 함께 넘김 | 한 번만 씀. 뒤의 단계에서도 지켜야 하는 것은 `sim-golden.json`, `judge.test.ts`, 가짜 방 테스트가 봄 |
@@ -86,7 +86,7 @@ type PropDef = FlameDef | SleeperDef | ButtonDef;
 ## 수용 기준 (테스트 이름이나 expect 메시지에 번호를 넣음)
 - [ ] RD-1 하네스 4개(`npm run build`, `npm run verify:visual`, `npm run test:sim`, `npm run test:play`)가 통과하고 console error·pageerror가 0입니다.
 - [ ] RD-2 결과 그대로: `git diff --quiet <기준> -- tests/fixtures`의 종료 코드가 0입니다. `tests/fixtures`의 배치(해법, 개입, 끊긴 연쇄, 약한 배치)를 모두 돌려 hash, 이유, 성공 틱, 끝 틱, 단계 수를 적은 파일이 `<기준>`에서 만든 것과 `cmp`로 같습니다. 이유 7가지가 모두 들어 있어야 하고, 빠진 것은 비교 스크립트에 배치를 더해 채웁니다.
-- [ ] RD-3 기존 테스트 그대로: `git diff <기준> -- tests`에서 기존 테스트의 바뀐 줄은 import와 거기서 값을 꺼내는 줄, 늘어난 인자, `balance.test.ts:20`의 형식 표시, `purity.test.ts`의 금지 목록뿐이고 기댓값은 그대로입니다. 새 검사를 더하는 것은 괜찮습니다.
+- [ ] RD-3 기존 테스트 그대로: `git diff <기준> -- tests`에서 기존 테스트의 바뀐 줄은 맨 위 제목 주석, import와 거기서 값을 꺼내는 줄, 늘어난 인자, `balance.test.ts:20`의 형식 표시, `purity.test.ts`의 금지 목록뿐이고 기댓값은 그대로입니다. 새 검사를 더하는 것은 괜찮습니다.
 - [ ] RD-4 화면 그대로: 따로 만든 `Stage`로 목표마다 처음 모습(목표 표시를 켠 채), 소품을 모두 켠 모습, 클립 화면을 찍은 그림 9장과 목표물의 화면 좌표가 `<기준>`의 것과 `cmp`로 같습니다. `<기준>`에서 두 번 찍은 그림부터 다르면, 그 차이(`tests/helpers/clip.ts`의 `changedShare`)를 넘지 않아야 합니다.
 - [ ] RD-5 거실 값은 한 곳에만: `livingRoom`을 import하는 `src` 파일은 `src/sim/data/goals.ts`뿐입니다(`tests/sim/purity.test.ts`가 확인).
 - [ ] RD-6 이름으로 나누지 않기(`tests/sim/purity.test.ts`): `ID_BRANCH`에 `candle`, `grandpa`, `tv_button`이 들어 있고 걸리는 줄이 0입니다. `ID_BRANCH`는 비교문만 잡으므로, `src`에서 `props.grandpa`나 `nodes.tv`처럼 이름으로 꺼내는 줄과 `run.ts`·`Stage.ts`에 남은 세 낱말도 0입니다.
