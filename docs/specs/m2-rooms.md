@@ -84,19 +84,19 @@ type PropDef = FlameDef | SleeperDef | ButtonDef;
 - **전후 비교**: 새 방 파일을 import하지 않게 쓴 스크립트 둘(작동 결과, 그림)을 `<기준>`의 사본과 바꾼 코드에서 똑같이 돌립니다. 그림은 각자의 폴더에서 띄운 서버로 찍습니다. 켜져 있는 다른 폴더의 서버를 쓰면 같은 코드를 두 번 찍고 통과합니다.
 
 ## 수용 기준 (테스트 이름이나 expect 메시지에 번호를 넣음)
-- [ ] RD-1 하네스 4개(`npm run build`, `npm run verify:visual`, `npm run test:sim`, `npm run test:play`)가 통과하고 console error·pageerror가 0입니다.
-- [ ] RD-2 결과 그대로: `git diff --quiet <기준> -- tests/fixtures`의 종료 코드가 0입니다. `tests/fixtures`의 배치(해법, 개입, 끊긴 연쇄, 약한 배치)를 모두 돌려 hash, 이유, 성공 틱, 끝 틱, 단계 수를 적은 파일이 `<기준>`에서 만든 것과 `cmp`로 같습니다. 이유 7가지가 모두 들어 있어야 하고, 빠진 것은 비교 스크립트에 배치를 더해 채웁니다.
-- [ ] RD-3 기존 테스트 그대로: `git diff <기준> -- tests`에서 기존 테스트의 바뀐 줄은 맨 위 제목 주석, import와 거기서 값을 꺼내는 줄, 늘어난 인자, `balance.test.ts:20`의 형식 표시, `purity.test.ts`의 금지 목록뿐이고 기댓값은 그대로입니다. 새 검사를 더하는 것은 괜찮습니다.
-- [ ] RD-4 화면 그대로: 따로 만든 `Stage`로 목표마다 처음 모습(목표 표시를 켠 채), 소품을 모두 켠 모습, 클립 화면을 찍은 그림 9장과 목표물의 화면 좌표가 `<기준>`의 것과 `cmp`로 같습니다. `<기준>`에서 두 번 찍은 그림부터 다르면, 그 차이(`tests/helpers/clip.ts`의 `changedShare`)를 넘지 않아야 합니다.
-- [ ] RD-5 거실 값은 한 곳에만: `livingRoom`을 import하는 `src` 파일은 `src/sim/data/goals.ts`뿐입니다(`tests/sim/purity.test.ts`가 확인).
-- [ ] RD-6 이름으로 나누지 않기(`tests/sim/purity.test.ts`): `ID_BRANCH`에 `candle`, `grandpa`, `tv_button`이 들어 있고 걸리는 줄이 0입니다. `ID_BRANCH`는 비교문만 잡으므로, `src`에서 `props.grandpa`나 `nodes.tv`처럼 이름으로 꺼내는 줄과 `run.ts`·`Stage.ts`에 남은 세 낱말도 0입니다.
-- [ ] RD-7 방 데이터 규칙: 모든 목표의 방과 가짜 방에서 `target`이 방에 있고, "방의 규칙"을 지키고, `mark`와 `view`가 방 안이고, 시작·시작 화면·구경 자리가 넷씩 방 안에서 가구·금지 구역·서로와 겹치지 않고, `tv` 모양 소품이 있으면 `tv` 모양 가구가 하나 있습니다.
-- [ ] RD-8 가짜 방의 배치·벽·걷기: 방 밖, 겹침, 금지 구역, 높이 초과가 거부됩니다. 탁자 위에는 탁자 높이로, 거실의 커피 테이블이 있던 자리에는 바닥에 놓입니다. 네 벽으로 던진 공이 방을 나가지 않습니다. 걷는 사람은 가짜 방의 벽과 가구에서 멈추고, 구경 자리 넷은 방 안에서 겹치지 않고, 앉은 색종이는 모두 가짜 방의 바닥이나 가구 위에 있습니다.
-- [ ] RD-9 가짜 방의 판정: 이유 7가지가 모두 나오고, 이벤트의 `prop`이 가짜 방의 이름이고, 같은 작동을 두 번 돌린 hash가 같습니다. 소품이 단추 하나뿐인 방에서는 선풍기와 오리가 작동해도 오류 없이 끝나고 `button`으로 성공합니다.
-- [ ] RD-10 가짜 방의 `Stage`(`tests/visual.spec.ts`): 소품이 가짜 방에 적힌 자리와 방향으로 그려집니다(`tests/render/room.test.ts`). 거실의 소품을 모두 켠 채 가짜 방으로 바꾸면 소품 셋이 모두 처음 낱말이고 입자가 0입니다. 소품마다 `targetPoint()`가 가짜 방의 `view[0]`을 `project()`한 점과 같고, `roomBounds()`가 캔버스 안에서 높이의 80% 넘게 차지하고, `setProps`를 따라 낱말이 바뀌고, 터뜨린 색종이가 가짜 방 안에 앉습니다. 거실로 돌아오면 장면의 `flame` 노드가 하나이고, 같은 방의 다른 목표로 바꿔도 그 노드가 그대로입니다. 소품이 단추 하나뿐인 방으로 바꾼 뒤 `update`·`setProps`·`stopRun`을 불러도 오류가 없고 `art.props`에는 `tv`만 있습니다.
-- [ ] RD-11 쌓이지 않음(`tests/visual.spec.ts`): 두 방을 오가며 방마다 소품을 모두 끈 그림과 켠 그림을 그린 뒤 `renderer.info.memory`를 읽습니다(지오메트리는 처음 그려질 때 세어짐). 처음 두 번 왕복은 버리고, 그 뒤 다섯 번 왕복하는 동안 방마다 geometries와 textures가 그대로입니다. 해제를 빼면 실패합니다. 재질은 여기에 세어지지 않으므로 `tests/render/room.test.ts`에서 봅니다. 방을 두 번 만들어 둘에 똑같이 든 객체(공유)는 `dispose`가 불리지 않고, 나머지는 모두 불립니다.
-- [ ] RD-12 지킨 것: `git diff --quiet <기준> -- src/input src/core package.json package-lock.json`의 종료 코드가 0입니다. 코드 파일의 주석은 맨 위 한 줄뿐이고, `src/sim`은 three·DOM·`Math.random`·삼각함수를 쓰지 않고, 새 색이 없습니다.
-- [ ] RD-13 가짜 방의 `Game`(`tests/visual.spec.ts`): 시작 화면이 뜬 뒤 페이지 안에서 `GOALS[0]`을 단추 하나뿐인 가짜 방의 목표로 바꾸고 `1`을 눌러 시작합니다. P1이 그 방의 `spawns[0]`에 서고, 걸어가면 그 방의 벽에서 멈추고, `roomBounds`가 화면 안이고, 작동하면 결과 화면까지 가서 성공하고, 그동안 `Zzz`가 보이지 않고, console error·pageerror가 0입니다. 소품의 처음 상태는 새 목표의 방으로 만듭니다(코드 확인).
+- [x] RD-1 하네스 4개(`npm run build`, `npm run verify:visual`, `npm run test:sim`, `npm run test:play`)가 통과하고 console error·pageerror가 0입니다.
+- [x] RD-2 결과 그대로: `git diff --quiet <기준> -- tests/fixtures`의 종료 코드가 0입니다. `tests/fixtures`의 배치(해법, 개입, 끊긴 연쇄, 약한 배치)를 모두 돌려 hash, 이유, 성공 틱, 끝 틱, 단계 수를 적은 파일이 `<기준>`에서 만든 것과 `cmp`로 같습니다. 이유 7가지가 모두 들어 있어야 하고, 빠진 것은 비교 스크립트에 배치를 더해 채웁니다.
+- [x] RD-3 기존 테스트 그대로: `git diff <기준> -- tests`에서 기존 테스트의 바뀐 줄은 맨 위 제목 주석, import와 거기서 값을 꺼내는 줄, 늘어난 인자, `balance.test.ts:20`의 형식 표시, `purity.test.ts`의 금지 목록뿐이고 기댓값은 그대로입니다. 새 검사를 더하는 것은 괜찮습니다.
+- [x] RD-4 화면 그대로: 따로 만든 `Stage`로 목표마다 처음 모습(목표 표시를 켠 채), 소품을 모두 켠 모습, 클립 화면을 찍은 그림 9장과 목표물의 화면 좌표가 `<기준>`의 것과 `cmp`로 같습니다. `<기준>`에서 두 번 찍은 그림부터 다르면, 그 차이(`tests/helpers/clip.ts`의 `changedShare`)를 넘지 않아야 합니다.
+- [x] RD-5 거실 값은 한 곳에만: `livingRoom`을 import하는 `src` 파일은 `src/sim/data/goals.ts`뿐입니다(`tests/sim/purity.test.ts`가 확인).
+- [x] RD-6 이름으로 나누지 않기(`tests/sim/purity.test.ts`): `ID_BRANCH`에 `candle`, `grandpa`, `tv_button`이 들어 있고 걸리는 줄이 0입니다. `ID_BRANCH`는 비교문만 잡으므로, `src`에서 `props.grandpa`나 `nodes.tv`처럼 이름으로 꺼내는 줄과 `run.ts`·`Stage.ts`에 남은 세 낱말도 0입니다.
+- [x] RD-7 방 데이터 규칙: 모든 목표의 방과 가짜 방에서 `target`이 방에 있고, "방의 규칙"을 지키고, `mark`와 `view`가 방 안이고, 시작·시작 화면·구경 자리가 넷씩 방 안에서 가구·금지 구역·서로와 겹치지 않고, `tv` 모양 소품이 있으면 `tv` 모양 가구가 하나 있습니다.
+- [x] RD-8 가짜 방의 배치·벽·걷기: 방 밖, 겹침, 금지 구역, 높이 초과가 거부됩니다. 탁자 위에는 탁자 높이로, 거실의 커피 테이블이 있던 자리에는 바닥에 놓입니다. 네 벽으로 던진 공이 방을 나가지 않습니다. 걷는 사람은 가짜 방의 벽과 가구에서 멈추고, 구경 자리 넷은 방 안에서 겹치지 않고, 앉은 색종이는 모두 가짜 방의 바닥이나 가구 위에 있습니다.
+- [x] RD-9 가짜 방의 판정: 이유 7가지가 모두 나오고, 이벤트의 `prop`이 가짜 방의 이름이고, 같은 작동을 두 번 돌린 hash가 같습니다. 소품이 단추 하나뿐인 방에서는 선풍기와 오리가 작동해도 오류 없이 끝나고 `button`으로 성공합니다.
+- [x] RD-10 가짜 방의 `Stage`(`tests/visual.spec.ts`): 소품이 가짜 방에 적힌 자리와 방향으로 그려집니다(`tests/render/room.test.ts`). 거실의 소품을 모두 켠 채 가짜 방으로 바꾸면 소품 셋이 모두 처음 낱말이고 입자가 0입니다. 소품마다 `targetPoint()`가 가짜 방의 `view[0]`을 `project()`한 점과 같고, `roomBounds()`가 캔버스 안에서 높이의 80% 넘게 차지하고, `setProps`를 따라 낱말이 바뀌고, 터뜨린 색종이가 가짜 방 안에 앉습니다. 거실로 돌아오면 장면의 `flame` 노드가 하나이고, 같은 방의 다른 목표로 바꿔도 그 노드가 그대로입니다. 소품이 단추 하나뿐인 방으로 바꾼 뒤 `update`·`setProps`·`stopRun`을 불러도 오류가 없고 `art.props`에는 `tv`만 있습니다.
+- [x] RD-11 쌓이지 않음(`tests/visual.spec.ts`): 두 방을 오가며 방마다 소품을 모두 끈 그림과 켠 그림을 그린 뒤 `renderer.info.memory`를 읽습니다(지오메트리는 처음 그려질 때 세어짐). 처음 두 번 왕복은 버리고, 그 뒤 다섯 번 왕복하는 동안 방마다 geometries와 textures가 그대로입니다. 해제를 빼면 실패합니다. 재질은 여기에 세어지지 않으므로 `tests/render/room.test.ts`에서 봅니다. 방을 두 번 만들어 둘에 똑같이 든 객체(공유)는 `dispose`가 불리지 않고, 나머지는 모두 불립니다.
+- [x] RD-12 지킨 것: `git diff --quiet <기준> -- src/input src/core package.json package-lock.json`의 종료 코드가 0입니다. 코드 파일의 주석은 맨 위 한 줄뿐이고, `src/sim`은 three·DOM·`Math.random`·삼각함수를 쓰지 않고, 새 색이 없습니다.
+- [x] RD-13 가짜 방의 `Game`(`tests/visual.spec.ts`): 시작 화면이 뜬 뒤 페이지 안에서 `GOALS[0]`을 단추 하나뿐인 가짜 방의 목표로 바꾸고 `1`을 눌러 시작합니다. P1이 그 방의 `spawns[0]`에 서고, 걸어가면 그 방의 벽에서 멈추고, `roomBounds`가 화면 안이고, 작동하면 결과 화면까지 가서 성공하고, 그동안 `Zzz`가 보이지 않고, console error·pageerror가 0입니다. 소품의 처음 상태는 새 목표의 방으로 만듭니다(코드 확인).
 
 ## 변경 예상 파일
 - 새로: `src/sim/data/livingRoom.ts`, `tests/helpers/tiny-room.ts`, `tests/sim/room.test.ts`, `tests/render/room.test.ts`
