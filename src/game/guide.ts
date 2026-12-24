@@ -102,9 +102,9 @@ export class Guide {
       p.still = seat.moving ? 0 : p.still + dt;
       if (!seat.device) return null;
       const step = building ? this.buildStep(p, seat, scene.kindsLeft) : this.helpStep(p, seat, scene.lastChance, dt);
-      if (!step) return null;
-      const need = NEEDS[step];
+      const need = step ? NEEDS[step] : undefined;
       p.stuck = need !== undefined && seat[need] && (p.stuck || p.still >= STILL_SECONDS);
+      if (!step) return null;
       if (!p.stuck || this.runOpen) p.shown.set(step, (p.shown.get(step) ?? 0) + dt);
       const { text, key } = p.stuck ? BLOCKED : HINTS[step];
       const keys = key ? keysOf(seat.device, key) : [];

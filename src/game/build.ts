@@ -173,9 +173,8 @@ export class BuildState {
   }
 
   badSpot(i: number): boolean {
-    const { kind, ghost } = this.players[i];
-    if (!ghost || ghost.state === 'place') return false;
-    return ghost.state === 'pick' || (kind !== null && this.budget(kind) > 0);
+    const { ghost } = this.players[i];
+    return ghost !== null && ghost.state !== 'place' && ghost.reason !== PROBLEM_LABELS.budget;
   }
 
   canFreeze(i: number, c: Character): boolean {

@@ -8,7 +8,7 @@ import { lastUsed } from '../../src/game/party';
 import { DEVICE_ORDER, type DeviceId } from '../../src/input/devices';
 import { GOALS } from '../../src/sim/data/goals';
 import type { PartKind } from '../../src/sim/data/parts';
-import { addPlacement } from '../../src/sim/layout';
+import { addPlacement, PROBLEM_LABELS } from '../../src/sim/layout';
 import type { NudgeResult } from '../../src/sim/nudge';
 
 const SEAT: Seat = { device: 'kb-left', releasePresses: 0, partsLeft: 2, badSpot: false, noRoom: false, moving: true, nudge: null };
@@ -168,12 +168,22 @@ describe('GD-2 상황별 규칙', () => {
     expect(look(guide, solo(bad))).toMatchObject({ step: now, text: '빈 곳으로' });
   });
 
+  test('안내가 없을 때 거절된 것은 잊어서, 나중에 걷는 동안 빈 곳으로가 뜨지 않는다', () => {
+    const guide = after(...STEPS);
+    const out = solo({ badSpot: true, partsLeft: 0 });
+    guide.rejected(0);
+    expect(look(guide, solo({ badSpot: true }))).toBeNull();
+    expect(look(guide, out)).toMatchObject({ step: 'cycle', text: '부품 바꾸기' });
+    guide.rejected(0);
+    expect(look(guide, out), '안내가 있을 때 거절되면').toMatchObject({ step: 'cycle', text: '빈 곳으로' });
+  });
+
   test('놓을 자리만 나쁘면 몸 굳히기는 그대로이고, 굳을 자리만 나쁘면 놓기는 그대로', () => {
     expect(look(after('walk', 'place', 'cycle', 'rotate'), solo({ badSpot: true, moving: false }), 1)?.text).toBe('몸 굳히기');
     for (const done of [['walk'], ['walk', 'place'], ['walk', 'place', 'cycle']] as GuideStep[][]) expect(look(after(...done), solo({ noRoom: true, moving: false }), 1)?.text, done.join()).not.toBe('빈 곳으로');
   });
 
-  test('걷기·풀기·작동과 떨어진 부품의 바꾸기는 자리와 상관없다', () => {
+  test('걷기·풀기·작동은 자리와 상관없고, 떨어진 부품의 바꾸기는 굳을 자리와 상관없다', () => {
     const bad = { badSpot: true, noRoom: true, moving: false };
     expect(look(new Guide(1), solo(bad), 1)?.text).toBe('걷기');
     expect(look(after('walk'), solo({ ...bad, releasePresses: 1 }), 1)?.text).toBe('풀기');
@@ -336,7 +346,15 @@ test('GD-4 기기가 둘이면 마지막으로 쓴 것, 안 썼으면 키보드'
 describe('GD-2 고스트로 보는 나쁜 자리', () => {
   const ME = 1;
   const OPEN = { index: ME, x: 0, z: 2, fx: 1, fz: 0, walk: 0 };
+  const ASIDE = { ...OPEN, z: 3 };
   const WALL = { ...OPEN, x: 4.6, z: 3.2 };
+  const CHAIR = { ...OPEN, x: 2.5, z: 1 };
+  const BLOCKED: [string, typeof OPEN, string, (build: BuildState) => void][] = [
+    ['벽', WALL, PROBLEM_LABELS.bounds, () => {}],
+    ['가구', CHAIR, PROBLEM_LABELS.blocked, () => {}],
+    ['굳은 몸', OPEN, PROBLEM_LABELS.body, (build) => void build.freeze(0, { ...OPEN, index: 0, x: 1 })],
+    ['놓은 부품', OPEN, '집기', (build) => void addPlacement(build.layout, 'ping_pong_ball', 4, 8, 0, 0)],
+  ];
 
   function standing(kind: PartKind, at = OPEN): BuildState {
     const build = new BuildState(GOALS[0], 2);
@@ -360,12 +378,34 @@ describe('GD-2 고스트로 보는 나쁜 자리', () => {
     expect([wall.players[ME].ghost?.state, wall.badSpot(ME)]).toEqual(['reject', true]);
   });
 
-  test('고른 부품을 남이 다 쓰면 걸어서 풀리지 않는 빨간색은 괜찮다고 보지만, 놓은 부품 앞은 그대로 나쁘다', () => {
-    for (const at of [OPEN, WALL]) {
-      const build = standing('fan', at);
-      useUp(build, 'fan');
-      expect([build.updateGhost(ME, at)?.state, build.badSpot(ME)]).toEqual(['reject', false]);
+  test.each(BLOCKED)('%s 앞은 고른 부품을 남이 다 써도 나쁘고, 빈 곳에서만 괜찮다', (_, at, reason, block) => {
+    const build = standing('fan', at);
+    block(build);
+    for (const left of [1, 0]) {
+      if (left === 0) useUp(build, 'fan');
+      expect([build.budget('fan'), build.updateGhost(ME, at)?.reason, build.badSpot(ME)]).toEqual([left, reason, true]);
+      expect([build.updateGhost(ME, ASIDE)?.reason, build.badSpot(ME)]).toEqual([left > 0 ? null : PROBLEM_LABELS.budget, false]);
     }
+  });
+
+  test.each(BLOCKED)('%s 앞에 서서 고른 부품이 떨어지면 빈 곳으로가 남고, 빈 곳에 오면 부품 바꾸기', (_, at, _reason, block) => {
+    const build = standing('fan', at);
+    block(build);
+    const guide = after('walk', 'place', 'cycle');
+    const see = (spot: typeof OPEN, moving: boolean, dt?: number) => {
+      build.updateGhost(ME, spot);
+      return look(guide, solo({ partsLeft: build.budget('fan'), badSpot: build.badSpot(ME), moving }), dt);
+    };
+    expect(see(at, false, 1)).toMatchObject({ step: 'rotate', text: '빈 곳으로' });
+    useUp(build, 'fan');
+    expect(see(at, false, 1)).toMatchObject({ step: 'cycle', text: '빈 곳으로' });
+    expect(see(at, true)?.text, '걸어 나오는 동안').toBe('빈 곳으로');
+    expect(see(ASIDE, true)).toMatchObject({ step: 'cycle', text: '부품 바꾸기' });
+    expect(see(ASIDE, false, 5)?.text, '빈 곳에 서 있으면').toBe('부품 바꾸기');
+    expect(see(at, true)?.text, '다시 지나가는 동안').toBe('부품 바꾸기');
+  });
+
+  test('부품을 놓고 그 앞에 서 있는 동안 다음에 고른 것도 떨어지면, 비킬 때까지 빈 곳으로', () => {
     const build = standing('ping_pong_ball');
     expect(build.act(ME)).toBe('place');
     const { kind } = build.players[ME];
@@ -377,7 +417,7 @@ describe('GD-2 고스트로 보는 나쁜 자리', () => {
     const guide = after('walk', 'place', 'cycle');
     const seat = () => solo({ partsLeft: build.budget(kind), badSpot: build.badSpot(ME), moving: false });
     expect(look(guide, seat(), 1)).toMatchObject({ step: 'cycle', text: '빈 곳으로' });
-    build.updateGhost(ME, { ...OPEN, z: 3 });
+    build.updateGhost(ME, ASIDE);
     expect(look(guide, seat())).toMatchObject({ step: 'cycle', text: '부품 바꾸기' });
   });
 });
