@@ -146,6 +146,7 @@ Playwright 테스트는 처음 한 번 `npx playwright install chromium`이 필�
 - M2 4단계 명세 (첫 판 안내): [docs/specs/m2-guide.md](docs/specs/m2-guide.md)
 - M2 4.5단계 명세 (플레이테스트 전에 고칠 것): [docs/specs/m2-before-playtest.md](docs/specs/m2-before-playtest.md)
 - M2 5a단계 명세 (방 데이터 분리): [docs/specs/m2-rooms.md](docs/specs/m2-rooms.md)
+- M2 5b단계 명세 (몸 자세 넷): [docs/specs/m2-poses.md](docs/specs/m2-poses.md)
 - M2 진행 상황: [docs/specs/m2-progress.md](docs/specs/m2-progress.md)
 
 ## AI 작업 방식
