@@ -15,7 +15,7 @@ export type PartKind =
   | 'squeaky_duck'
   | 'cat';
 
-export type PoseKind = 'pillar' | 'slope';
+export type PoseKind = 'pillar' | 'slope' | 'bumper' | 'curl';
 
 export type Behavior = 'blower' | 'motor' | 'launcher' | 'squeaker' | 'runner';
 
@@ -58,6 +58,12 @@ export interface SurfaceDef {
   top: number;
 }
 
+export interface LaunchDef {
+  forward: number;
+  up: number;
+  times: number;
+}
+
 export interface SolidDef {
   label: string;
   icon: string;
@@ -70,6 +76,7 @@ export interface SolidDef {
   sensors: SensorDef[];
   joints: JointDef[];
   behavior: Behavior | null;
+  launch?: LaunchDef;
 }
 
 export interface PartDef extends SolidDef {
@@ -89,7 +96,7 @@ export const WIND = {
   ticksToBlowOut: 20,
 };
 
-export const LAUNCH = { forward: 2.0, up: 6.5, cooldownTicks: 30 };
+export const LAUNCH = { cooldownTicks: 30, pushTicks: 18 };
 export const MOTOR = { speed: 1.6, seconds: 4 };
 export const SQUEAK_COOLDOWN = 30;
 export const RUNNER = { speed: 2.5, seconds: 1.5, restTicks: 30, squeakRange: 3.0, crashRange: 2.0, crashSpeed: 3.0 };
@@ -319,6 +326,7 @@ export const PARTS: Record<PartKind, PartDef> = {
     sensors: [{ role: 'pad', body: 0, shape: { type: 'box', half: vec(0.3, 0.12, 0.3), offset: vec(0, 0.15, 0) } }],
     joints: [],
     behavior: 'launcher',
+    launch: { forward: 2.0, up: 6.5, times: Infinity },
   },
   fan: {
     kind: 'fan',
@@ -423,7 +431,7 @@ export const PARTS: Record<PartKind, PartDef> = {
   },
 };
 
-export const POSE_ORDER: PoseKind[] = ['pillar', 'slope'];
+export const POSE_ORDER: PoseKind[] = ['pillar', 'slope', 'bumper', 'curl'];
 
 export const POSES: Record<PoseKind, PoseDef> = {
   pillar: {
@@ -473,6 +481,45 @@ export const POSES: Record<PoseKind, PoseDef> = {
         restitution: 0.05,
       },
     ],
+    sensors: [],
+    joints: [],
+    behavior: null,
+  },
+  bumper: {
+    pose: 'bumper',
+    label: '배치기 몸',
+    icon: '🤸',
+    color: '#ff7a5c',
+    halfX: 0.16,
+    halfZ: 0.6,
+    height: 1.1,
+    surface: null,
+    bodies: [
+      {
+        role: 'body',
+        motion: 'fixed',
+        offset: vec(0, 0.55, 0),
+        shapes: [{ type: 'box', half: vec(0.14, 0.55, 0.6) }],
+        density: 1,
+        friction: 0.3,
+        restitution: 0.2,
+      },
+    ],
+    sensors: [{ role: 'pad', body: 0, shape: { type: 'box', half: vec(0.15, 0.5, 0.55), offset: vec(0.29, 0, 0) } }],
+    joints: [],
+    behavior: 'launcher',
+    launch: { forward: 3.0, up: 1.5, times: 3 },
+  },
+  curl: {
+    pose: 'curl',
+    label: '공 몸',
+    icon: '🏐',
+    color: '#ff7a5c',
+    halfX: 0.34,
+    halfZ: 0.34,
+    height: 0.68,
+    surface: null,
+    bodies: [{ ...ball(0.34, 16, 0.5, 0.3), role: 'body' }],
     sensors: [],
     joints: [],
     behavior: null,

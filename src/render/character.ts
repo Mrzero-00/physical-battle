@@ -1,7 +1,9 @@
-// 콩 캐릭터 (모델·표정·기분별 움직임, 개입 동작, 깜빡임, 표시 방향, 발밑 화살표)
+// 콩 캐릭터 (모델·표정·기분별 움직임, 개입 동작, 깜빡임, 표시 방향, 발밑 화살표)와 굳은 몸의 표정·배·이름표 자리
 import * as THREE from 'three';
 import { createSeededRandom } from '../utils/random';
-import { addFace, cachedGeometry, helmetGeometry, mergePainted, painted, paintedMaterial, placed, setFace, solidMaterial, surfacePatch, type FaceState, type Surface } from './meshes';
+import { LAUNCH, type BodyDef } from '../sim/data/parts';
+import type { Vec3 } from '../sim/math';
+import { addFace, cachedGeometry, helmetGeometry, mergePainted, painted, paintedMaterial, placed, setBelly, setFace, solidMaterial, surfacePatch, type FaceState, type Surface } from './meshes';
 import { FACE_COLORS } from './palette';
 import type { NudgeKind } from '../sim/nudge';
 
@@ -37,11 +39,56 @@ const ACTS: Mood[] = ['puff', 'stomp', 'clap'];
 const STILL_ACT = 0.3;
 
 const TIPPING = Math.cos(Math.PI / 18);
+const ROLLING = 0.06;
+const HELMET_ABOVE_EYES = 0.16;
+const BELLY_REACH = 0.25;
+const BELLY_SIDE = 0.22;
+const BELLY_HOLD_TICKS = 3;
 const FROZEN_FACES: Partial<Record<Mood, Pick<FaceState, 'mouth' | 'eyes'>>> = { cheer: { mouth: 'open', eyes: 'happy' }, slump: { mouth: 'sad', eyes: 'sad' } };
 
-export function setFrozenFace(pose: THREE.Object3D, mood: Mood, look: FaceState['look']): void {
-  const tipping = new THREE.Vector3(0, 1, 0).applyQuaternion(pose.quaternion).y < TIPPING;
-  setFace(pose, { ...(FROZEN_FACES[mood] ?? { mouth: tipping ? 'round' : 'line', eyes: 'open' }), look });
+function bellyOut(ticks: number): number {
+  const back = Math.max(0, (ticks - BELLY_HOLD_TICKS) / (LAUNCH.pushTicks - BELLY_HOLD_TICKS));
+  return 1 - back * back * (3 - 2 * back);
+}
+
+export class FrozenBody {
+  sincePush = Infinity;
+  private side = 0;
+  private readonly home: THREE.Vector3;
+  private readonly rolls: boolean;
+
+  constructor(
+    readonly root: THREE.Object3D,
+    def: BodyDef,
+  ) {
+    this.home = root.position.clone();
+    this.rolls = def.shapes[0].type === 'ball';
+  }
+
+  private get pushing(): boolean {
+    return this.sincePush < LAUNCH.pushTicks;
+  }
+
+  push({ x, y, z }: Vec3): void {
+    if (this.pushing) return;
+    const at = this.root.worldToLocal(new THREE.Vector3(x, y, z));
+    this.side = Math.max(-BELLY_SIDE, Math.min(BELLY_SIDE, at.z));
+  }
+
+  update(mood: Mood, look: FaceState['look'], reduced: boolean): void {
+    const ending = FROZEN_FACES[mood];
+    const { pushing } = this;
+    const surprised = pushing || (this.rolls ? this.root.position.distanceTo(this.home) > ROLLING : new THREE.Vector3(0, 1, 0).applyQuaternion(this.root.quaternion).y < TIPPING);
+    setFace(this.root, { ...(ending ?? { mouth: surprised ? 'round' : 'line', eyes: 'open' }), look });
+    const out = pushing && !ending && !reduced ? bellyOut(this.sincePush) : 0;
+    setBelly(this.root, out * BELLY_REACH, out * this.side);
+  }
+
+  helmetCenter(): THREE.Vector3 | null {
+    if (this.rolls) return this.root.position.clone().setY(this.root.position.y + HELMET_ABOVE_EYES);
+    const eye = this.root.getObjectByName('eyeL');
+    return eye?.parent ? eye.parent.localToWorld(new THREE.Vector3(0, eye.position.y + HELMET_ABOVE_EYES, 0)) : null;
+  }
 }
 
 export function beanRadius(y: number): number {

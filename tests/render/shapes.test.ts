@@ -72,6 +72,38 @@ describe('AP-8 보이는 모양 = 충돌 모양', () => {
     }
   });
 
+  test('PO-11 배치기 몸은 앞뒤 어디를 재도 충돌 면과 0.03 m 안에서 같고, 공 몸의 장식은 한가운데에서 0.40 m 안이다', () => {
+    const drawn = (name: string) => {
+      const found = cases().find((c) => c.name === name);
+      if (!found) throw new Error(name);
+      found.group.updateMatrixWorld(true);
+      const meshes: THREE.Mesh[] = [];
+      found.group.traverseVisible((o) => {
+        if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+      });
+      return { bounds: colliderBounds(found.def), meshes };
+    };
+    const plate = drawn('bumper/body');
+    for (const side of [-1, 1]) {
+      const face = side > 0 ? plate.bounds.max.x : plate.bounds.min.x;
+      for (const height of [0.1, 0.2, 0.34]) {
+        for (const z of [-0.5, -0.3, 0, 0.3, 0.5]) {
+          const hits = new THREE.Raycaster(new THREE.Vector3(side * 5, plate.bounds.min.y + height, z), new THREE.Vector3(-side, 0, 0)).intersectObjects(plate.meshes, false);
+          expect(hits.length, `${side} ${height} ${z}`).toBeGreaterThan(0);
+          expect(Math.abs(hits[0].point.x - face), `${side} ${height} ${z}`).toBeLessThanOrEqual(0.03);
+        }
+      }
+    }
+    const p = new THREE.Vector3();
+    let farthest = 0;
+    for (const mesh of drawn('curl/body').meshes) {
+      const at = mesh.geometry.attributes.position;
+      for (let i = 0; i < at.count; i++) farthest = Math.max(farthest, p.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld).length());
+    }
+    expect(farthest).toBeGreaterThan(0.33);
+    expect(farthest).toBeLessThanOrEqual(0.4);
+  });
+
   test('AP-8b 경사로·경사 몸·미끄럼틀 윗면이 충돌 경사면과 ±0.03 안에서 같다', () => {
     const wedges: [string, THREE.Group, number, number, number][] = [];
     for (const c of cases()) {

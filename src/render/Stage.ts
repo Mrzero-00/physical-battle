@@ -8,7 +8,7 @@ import type { RoomDef } from '../sim/data/room';
 import { gridPosition, type Layout } from '../sim/layout';
 import { vec, type Quat, type Vec3 } from '../sim/math';
 import { freshProps, type PropState, type RunSim } from '../sim/run';
-import { CharacterRig, setFrozenFace, type Mood } from './character';
+import { CharacterRig, FrozenBody, type Mood } from './character';
 import { Effects } from './effects';
 import { bodyGroup, cachedGeometry, disposeOwned, fixtureGroup, ghostMaterial, paintedMaterial, partStyle, placeGroup, poseStyle, shownMouth, solidGroup, type FaceState } from './meshes';
 import { CLIP_CARD, CLIP_SIZE, fitClip } from './clipOverlay';
@@ -51,6 +51,7 @@ export interface ArtCharacter {
   blinks: number;
   eyesOpen: boolean;
   mouth: FaceState['mouth'] | null;
+  lean: number;
   faceCamera: number;
   faceMove: number;
   head: ScreenPoint | null;
@@ -85,7 +86,6 @@ const WALKER_MARGIN = 0.5;
 const RESULT_CARD_SPACE = 490;
 const RESULT_MARGIN = 20;
 const HELMET_DROP = 0.17;
-const HELMET_ABOVE_EYES = 0.16;
 const HEAD_RADIUS = 0.32;
 const HEAD_ROOM = 1.5;
 const GHOST_OPACITY = 0.6;
@@ -98,6 +98,7 @@ interface RunVisual {
   group: THREE.Object3D;
   blades: THREE.Object3D | null;
   hops: boolean;
+  person: FrozenBody | null;
 }
 
 const ghostMaterials = new Map<string, THREE.MeshStandardMaterial>();
@@ -159,8 +160,8 @@ export class Stage {
   private coneHeight = MARKER_CONE;
   private readonly lastImpact = new Map<number, number>();
   private views: CharacterView[] = [];
-  private poses: (THREE.Object3D | null)[] = PLAYER_COLORS.map(() => null);
-  private layoutPoses: (THREE.Object3D | null)[] = PLAYER_COLORS.map(() => null);
+  private poses: (FrozenBody | null)[] = PLAYER_COLORS.map(() => null);
+  private layoutPoses: (FrozenBody | null)[] = PLAYER_COLORS.map(() => null);
   private runVisuals: RunVisual[] = [];
   private starterGroup: THREE.Group | null = null;
   private pathBall: THREE.Group | null = null;
@@ -292,8 +293,9 @@ export class Stage {
     this.layoutPoses = PLAYER_COLORS.map(() => null);
     for (const p of layout.placements) this.layoutRoot.add(solidGroup(PARTS[p.kind], partStyle(p.kind), gridPosition(p.gx, p.gz, p.yMm), p.rot));
     for (const b of layout.bodies) {
-      const group = solidGroup(POSES[b.pose], poseStyle(b.pose, b.player), gridPosition(b.gx, b.gz, b.yMm), b.rot);
-      this.layoutPoses[b.player] = group;
+      const def = POSES[b.pose];
+      const group = solidGroup(def, poseStyle(b.pose, b.player), gridPosition(b.gx, b.gz, b.yMm), b.rot);
+      this.layoutPoses[b.player] = new FrozenBody(group.children[0], def.bodies[0]);
       this.layoutRoot.add(group);
     }
     this.poses = [...this.layoutPoses];
@@ -376,9 +378,11 @@ export class Stage {
       e.bodies.forEach((sb, i) => {
         if (!sb.def) return;
         const group = bodyGroup(sb.def, style);
+        placeGroup(group, sb.def, e.origin, e.rot);
         this.runRoot.add(group);
-        this.runVisuals.push({ entity: e.index, body: i, group, blades: group.getObjectByName('blades') ?? null, hops: e.behavior === 'runner' });
-        if (e.role === 'body' && e.player !== null) this.poses[e.player] = group;
+        const person = e.role === 'body' ? new FrozenBody(group, sb.def) : null;
+        this.runVisuals.push({ entity: e.index, body: i, group, blades: group.getObjectByName('blades') ?? null, hops: e.behavior === 'runner', person });
+        if (e.player !== null) this.poses[e.player] = person;
       });
     }
     this.syncRun(sim, 0);
@@ -394,6 +398,7 @@ export class Stage {
       v.group.position.set(t.x, t.y + hop, t.z);
       v.group.quaternion.set(r.x, r.y, r.z, r.w);
       if (v.blades && sim.isRunning(e) && !this.reduced) v.blades.rotation.x += dt * FAN_SPIN;
+      if (v.person) v.person.sincePush = sim.tick - e.lastPush;
     }
     for (const node of this.propNodes()) {
       const entity = node.kind === 'flame' && sim.entities.find((e) => e.key === node.key);
@@ -445,6 +450,10 @@ export class Stage {
     if (last !== undefined && this.clock - last < IMPACT_GAP) return;
     this.lastImpact.set(entity, this.clock);
     this.effects.puff(position, strength);
+  }
+
+  push(entity: number, position: Vec3): void {
+    this.runVisuals.find((v) => v.entity === entity)?.person?.push(position);
   }
 
   breath(position: Vec3, yaw: number): void {
@@ -529,15 +538,15 @@ export class Stage {
     });
   }
 
-  private updatePose(pose: THREE.Object3D, mood: Mood): void {
+  private updatePose(pose: FrozenBody, mood: Mood): void {
     const look = { y: 0, z: 0 };
-    const eye = pose.getObjectByName('eyeL')?.parent;
+    const eye = pose.root.getObjectByName('eyeL')?.parent;
     if (mood === 'watch' && eye && !this.reduced) {
       const d = eye.worldToLocal(this.focus.clone()).normalize();
       look.y = clamp(d.y * 0.04, 0.026);
       look.z = clamp(d.z * 0.04, 0.026);
     }
-    setFrozenFace(pose, mood, look);
+    pose.update(mood, look, this.reduced);
   }
 
   private updateProps(dt: number): void {
@@ -678,8 +687,7 @@ export class Stage {
     const rig = this.rigs[player];
     if (rig.root.visible) return vec(rig.root.position.x, rig.tagHeight(this.clipping) - HELMET_DROP, rig.root.position.z);
     const view = this.views[player];
-    const eye = view?.visible && view.frozen ? this.poses[player]?.getObjectByName('eyeL') : null;
-    return eye?.parent ? eye.parent.localToWorld(new THREE.Vector3(0, eye.position.y + HELMET_ABOVE_EYES, 0)) : null;
+    return view?.visible && view.frozen ? (this.poses[player]?.helmetCenter() ?? null) : null;
   }
 
   project(point: Vec3): ScreenPoint {
@@ -701,11 +709,11 @@ export class Stage {
     const view = this.views[i];
     const visible = rig.root.visible;
     const frozen = Boolean(view?.visible && view.frozen);
-    const body = frozen ? this.poses[i] : rig.root;
+    const body = frozen ? this.poses[i]?.root : rig.root;
     const dir = rig.direction();
     let head: Vec3 | null = null;
     if (visible) head = vec(rig.root.position.x, rig.headHeight(), rig.root.position.z);
-    else if (frozen) head = this.poses[i]?.getObjectByName('eyeL')?.getWorldPosition(new THREE.Vector3()) ?? null;
+    else if (frozen) head = body?.getObjectByName('eyeL')?.getWorldPosition(new THREE.Vector3()) ?? null;
     return {
       visible,
       frozen,
@@ -715,6 +723,7 @@ export class Stage {
       blinks: rig.blinks,
       eyesOpen: visible ? rig.eyesOpen : true,
       mouth: body ? shownMouth(body) : null,
+      lean: body?.getObjectByName('belly')?.position.z ?? 0,
       faceCamera: dir.x * Math.cos(CAMERA_YAW) - dir.z * Math.sin(CAMERA_YAW),
       faceMove: view ? dir.x * Math.cos(view.gameYaw) - dir.z * Math.sin(view.gameYaw) : 1,
       head: head ? this.project(head) : null,

@@ -230,6 +230,13 @@ export function capsuleSurface(hx: number, hy: number, hz: number): Surface {
 
 const flatSurface: Surface = (y, arc) => new THREE.Vector3(0, y, arc);
 
+function ballSurface(r: number): Surface {
+  return (y, arc) => {
+    const ring = Math.sqrt(Math.max(0.0001, r * r - y * y));
+    return new THREE.Vector3(Math.cos(arc / r) * ring, y, Math.sin(arc / r) * ring);
+  };
+}
+
 function ribbon(points: THREE.Vector2[], halfWidth: number, thickness: number): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
@@ -309,6 +316,15 @@ function lyingHelmet(L: number, H: number, W: number): THREE.BufferGeometry {
   ]);
 }
 
+function drapedHelmet(halfX: number, top: number, halfZ: number): THREE.BufferGeometry {
+  const box = (x: number, z: number, heights: number[], r: number) =>
+    heights.flatMap((y) => [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({ c: new THREE.Vector3(sx * x, y, sz * z), r }))));
+  const cap = [...box(halfX - 0.055, halfZ - 0.08, [top - 0.03], 0.07), ...box(halfX - 0.03, halfZ - 0.04, [top - 0.1], 0.05)];
+  const brim = box(halfX + 0.032, halfZ + 0.03, [top - 0.13], 0.014);
+  const ridge = [...box(halfX - 0.055, 0.012, [top - 0.03], 0.082), ...box(halfX - 0.03, 0.012, [top - 0.1], 0.06)];
+  return mergePainted([painted(ballHull(cap), HELMET_COLORS.main), painted(ballHull(brim), HELMET_COLORS.main), painted(ballHull(ridge), HELMET_COLORS.accent)]);
+}
+
 export function placed(geometry: THREE.BufferGeometry, p: Place): THREE.BufferGeometry {
   const g = geometry.clone();
   const m = new THREE.Matrix4().compose(
@@ -362,6 +378,7 @@ const SOLID_BUILDERS: Record<string, SolidBuilder> = {
     ]),
   'pillar/body': (_def, tone) => painted(fittedCapsule(0.22, 0.6, 0.18), tone.main),
   'slope/body': (_def, tone) => painted(roundedWedge(0.6, 0.55, 0.23, { top: 0.034, back: 0.05, plan: 0.16 }), tone.main),
+  'bumper/body': (_def, tone) => painted(roundedBox(0.28, 1.1, 1.2, 0.07), tone.main),
 };
 
 const BODY_TONES: Record<string, Tone> = {
@@ -514,6 +531,8 @@ export function shownMouth(root: THREE.Object3D): FaceState['mouth'] | null {
 
 type DecorFn = (b: DecorBuilder) => void;
 
+const BELLY = { x: 0.13, y: -0.24, sx: 0.03, sy: 0.2, sz: 0.28 };
+
 const DECOR: Record<string, DecorFn> = {
   'bowling_ball/ball': (b) => {
     for (const [y, z] of [[0.05, -0.04], [0.05, 0.04], [-0.03, 0]]) flatSphere(b, b.tone.accent, 0.022, { x: 0.188, y, z, sx: 0.5 });
@@ -637,7 +656,45 @@ const DECOR: Record<string, DecorFn> = {
     addFace(face, { key: 'slope', surface: flatSurface, skin: b.tone.main, y: 0.05, spread: 0.088, eye: 0.08, cheekY: -0.06, cheekSpread: 0.15, mouthY: -0.075, mouthSize: 0.038 });
     b.group.add(face);
   },
+  'bumper/body': (b) => {
+    const front: Surface = (y, arc) => new THREE.Vector3(0.142, y, arc);
+    const web = (width: number, depth: number, place: Place) => {
+      const half = new THREE.Shape();
+      half.absellipse(0, 0, width, depth, 0, Math.PI, false, 0);
+      b.add(new THREE.ExtrudeGeometry(half, { depth: 0.288, bevelEnabled: false, curveSegments: 24 }).translate(0, 0, -0.144).rotateY(Math.PI / 2), b.tone.accent, place);
+    };
+    web(0.2, 0.1, { y: -0.552 });
+    for (const side of [-1, 1]) {
+      web(0.27, 0.2, { y: 0.02, z: side * 0.602, rx: side * -(Math.PI / 2) });
+      flatSphere(b, FACE_COLORS.hand, 0.11, { y: 0.49, z: side * 0.54, sx: 1.6 });
+      flatSphere(b, FACE_COLORS.shoe, 0.13, { x: 0.008, y: -0.46, z: side * 0.48, sx: 1.2, sy: 0.7 });
+    }
+    b.addColored(drapedHelmet(0.14, 0.55, 0.2));
+    const dome = cachedGeometry('belly', () => new THREE.SphereGeometry(1, 20, 16, Math.PI / 2, Math.PI));
+    const belly = faceMesh('belly', dome, solidMaterial(b.tone.accent), BELLY);
+    b.group.add(belly);
+    addFace(b.group, { key: 'bumper', surface: front, skin: b.tone.main, y: 0.22, spread: 0.12, eye: 0.1, cheekY: 0.08, cheekSpread: 0.21, mouthY: 0.065, mouthSize: 0.046 });
+  },
+  'curl/body': (b) => {
+    const surface = ballSurface(0.34);
+    b.add(surfacePatch(surface, -0.17, 0, 0.13, 0.1), b.tone.accent);
+    b.addColored(placed(helmetGeometry(0.262, 0.155, 0.03), { y: 0.218 }));
+    for (const side of [-1, 1]) {
+      const arm = new THREE.CatmullRomCurve3([[-0.06, 0.05, 0.325], [0.1, -0.02, 0.32], [0.23, -0.08, 0.235], [0.305, -0.11, 0.1]].map(([x, y, z]) => new THREE.Vector3(x, y, side * z)));
+      b.add(new THREE.TubeGeometry(arm, 20, 0.04, 10), b.tone.main);
+      flatSphere(b, FACE_COLORS.hand, 0.05, { x: 0.318, y: -0.115, z: side * 0.06 });
+      flatSphere(b, FACE_COLORS.shoe, 0.08, { x: 0.21, y: -0.249, z: side * 0.1, rz: -0.87, sx: 0.62, sy: 1.15 });
+    }
+    addFace(b.group, { key: 'curl', surface, skin: b.tone.main, y: 0.09, spread: 0.1, eye: 0.085, cheekY: -0.02, cheekSpread: 0.18, mouthY: -0.035, mouthSize: 0.036 });
+  },
 };
+
+export function setBelly(root: THREE.Object3D, out: number, side: number): void {
+  const belly = root.getObjectByName('belly');
+  if (!belly) return;
+  belly.scale.set(BELLY.sx + out, BELLY.sy + out * 0.25, BELLY.sz + out * 0.5);
+  belly.position.z = side;
+}
 
 export function bodyGroup(def: BodyDef, style: BodyStyle, ghost?: THREE.Material): THREE.Group {
   const group = new THREE.Group();

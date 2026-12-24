@@ -3,7 +3,7 @@ import { DEVICES, keysOf, type DeviceId, type KeyAction } from '../input/devices
 import type { NudgeResult } from '../sim/nudge';
 import type { Phase } from './Game';
 
-export type GuideStep = 'walk' | 'place' | 'cycle' | 'rotate' | 'freeze' | 'release' | 'run' | 'puff' | 'mark';
+export type GuideStep = 'walk' | 'place' | 'cycle' | 'rotate' | 'freeze' | 'pose' | 'release' | 'run' | 'puff' | 'mark';
 
 export interface Hint {
   step: GuideStep;
@@ -14,7 +14,8 @@ export interface Hint {
 
 export interface Seat {
   device: DeviceId | null;
-  releasePresses: number;
+  frozen: boolean;
+  otherPose: boolean;
   partsLeft: number;
   badSpot: boolean;
   noRoom: boolean;
@@ -43,6 +44,7 @@ interface Progress {
 
 const WALK_METERS = 1;
 const STEP_SECONDS = 6;
+const POSE_SECONDS = 3;
 const EXTRA_PIECES = 2;
 const RUN_SECONDS = 60;
 const PUFF_SECONDS = 0.5;
@@ -54,6 +56,7 @@ const HINTS: Record<GuideStep, { text: string; key: KeyAction | null }> = {
   cycle: { text: '부품 바꾸기', key: 'cycle' },
   rotate: { text: '돌리기', key: 'rotate' },
   freeze: { text: '몸 굳히기', key: 'freeze' },
+  pose: { text: '자세 바꾸기', key: 'cycle' },
   release: { text: '풀기', key: 'freeze' },
   run: { text: '길게: 작동!', key: 'run' },
   puff: { text: '입김!', key: 'place' },
@@ -108,15 +111,20 @@ export class Guide {
       if (!p.stuck || this.runOpen) p.shown.set(step, (p.shown.get(step) ?? 0) + dt);
       const { text, key } = p.stuck ? BLOCKED : HINTS[step];
       const keys = key ? keysOf(seat.device, key) : [];
-      return { step, text, keys: step === 'release' ? Array.from({ length: seat.releasePresses }, () => keys[0]) : keys, pad: DEVICES[seat.device].pad !== null };
+      return { step, text, keys, pad: DEVICES[seat.device].pad !== null };
     });
   }
 
   private buildStep(p: Progress, seat: Seat, kindsLeft: number): GuideStep | null {
     const todo = (step: GuideStep) => !p.done.has(step);
-    const fresh = (step: GuideStep) => todo(step) && (p.shown.get(step) ?? 0) < STEP_SECONDS;
+    const shown = (step: GuideStep) => p.shown.get(step) ?? 0;
+    const fresh = (step: GuideStep) => todo(step) && shown(step) < STEP_SECONDS;
     const run = this.runOpen && !this.ran ? 'run' : null;
-    if (seat.releasePresses > 0) return todo('release') && (fresh('release') || !run) ? 'release' : run;
+    if (seat.frozen) {
+      if (run && (!todo('release') || shown('pose') + shown('release') >= STEP_SECONDS)) return run;
+      if (seat.otherPose && todo('pose') && shown('pose') < POSE_SECONDS) return 'pose';
+      return todo('release') ? 'release' : null;
+    }
     if (todo('walk')) return 'walk';
     if (kindsLeft > 0) {
       if (seat.partsLeft === 0) return 'cycle';

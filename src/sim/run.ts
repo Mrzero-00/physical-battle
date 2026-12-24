@@ -1,7 +1,7 @@
 // 작동 단계 물리 시뮬레이션 (결정론 스텝·장치·원인 기반 연쇄 추적·개입·판정·별·해시)
 import type { Collider, ColliderDesc, RigidBody, World } from '@dimforge/rapier3d-deterministic-compat';
 import type { GoalDef, GoalId } from './data/goals';
-import { DEVICE_BEHAVIORS, LAUNCH, MOTOR, PARTS, POSES, RUNNER, RUN_SECONDS, SQUEAK_COOLDOWN, WIND, type Behavior, type BodyDef, type ShapeDef, type SolidDef } from './data/parts';
+import { DEVICE_BEHAVIORS, LAUNCH, MOTOR, PARTS, POSES, RUNNER, RUN_SECONDS, SQUEAK_COOLDOWN, WIND, type Behavior, type BodyDef, type LaunchDef, type ShapeDef, type SolidDef } from './data/parts';
 import { NOISE_RADIUS, type Box3, type ButtonDef, type FlameDef, type RoomDef, type SleeperDef } from './data/room';
 import { fnv1a, quantize } from './hash';
 import { canonicalPlacements, gridPosition, type Layout } from './layout';
@@ -71,6 +71,9 @@ export interface SimEntity {
   partId: number | null;
   player: number | null;
   lastSqueak: number;
+  launch: LaunchDef | null;
+  pushes: number;
+  lastPush: number;
 }
 
 export interface ChainStep {
@@ -439,6 +442,9 @@ export class RunSim {
       partId: null,
       player: null,
       lastSqueak: -1000,
+      launch: null,
+      pushes: 0,
+      lastPush: -1000,
       ...fields,
     };
     this.entities.push(entity);
@@ -583,6 +589,7 @@ export class RunSim {
       origin: s.position,
       rot: s.rot,
       behavior: def.behavior,
+      launch: def.launch ?? null,
       active: true,
       startedTick: 0,
     });
@@ -609,6 +616,7 @@ export class RunSim {
         origin,
         rot: p.rot,
         behavior: def.behavior,
+        launch: def.launch ?? null,
         trackable: true,
         partId: p.id,
       });
@@ -629,6 +637,8 @@ export class RunSim {
         color: PLAYER_COLORS[b.player] ?? def.color,
         origin,
         rot: b.rot,
+        behavior: def.behavior,
+        launch: def.launch ?? null,
         trackable: true,
         player: b.player,
       });
@@ -746,12 +756,17 @@ export class RunSim {
             events.push({ type: 'device', entity: se.index, behavior: 'blower' });
           }
         } else if (s.role === 'pad') {
-          const v = body.linvel();
+          const { launch } = se;
           const last = this.launchCooldown.get(body.handle) ?? -1000;
-          if (v.y < 0.5 && this.tick - last > LAUNCH.cooldownTicks) {
+          const pushing = this.tick - se.lastPush < LAUNCH.pushTicks;
+          if (launch && body.linvel().y < 0.5 && this.tick - last > LAUNCH.cooldownTicks && (pushing || se.pushes < launch.times)) {
             const fwd = rotateYaw(vec(1, 0, 0), se.rot);
-            body.setLinvel({ x: fwd.x * LAUNCH.forward, y: LAUNCH.up, z: fwd.z * LAUNCH.forward }, true);
+            body.setLinvel({ x: fwd.x * launch.forward, y: launch.up, z: fwd.z * launch.forward }, true);
             this.launchCooldown.set(body.handle, this.tick);
+            if (!pushing) {
+              se.pushes += 1;
+              se.lastPush = this.tick;
+            }
             if (!se.deviceOn) {
               se.deviceOn = true;
               events.push({ type: 'device', entity: se.index, behavior: 'launcher' });

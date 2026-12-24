@@ -8,15 +8,15 @@ import type { ClipView } from '../render/clipOverlay';
 import { PLAYER_COLORS } from '../render/palette';
 import { Stage, type CameraMode, type CharacterView } from '../render/Stage';
 import { GOALS, type GoalDef } from '../sim/data/goals';
-import { PARTS, type PartKind } from '../sim/data/parts';
-import { budgetKinds, cloneLayout, validateLayout, type Layout, type Rect } from '../sim/layout';
+import { PARTS, POSES, type PartKind } from '../sim/data/parts';
+import { budgetKinds, cloneLayout, gridPosition, validateLayout, type Layout, type Rect } from '../sim/layout';
 import { add, vec, yawCos, yawSin } from '../sim/math';
 import type { NudgeKind, NudgeRecord, NudgeResult } from '../sim/nudge';
 import { loadRapier, type Rapier } from '../sim/rapier';
 import { RunSim, SLOW_MO_TICKS, TICK_RATE, freshProps, type PropState, type RunOutcome, type SimEvent } from '../sim/run';
 import { NUDGES, Screens, helpLine, reasonLine, type HeadTag, type HelperView, type PlayerPanel, type ScreenName } from '../ui/Screens';
 import { BuildState } from './build';
-import { faceToward, facingRot, facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
+import { faceRot, faceToward, facingRot, facingYaw, moveCharacter, obstaclesFor, spawnCharacter, type Character } from './characters';
 import { CARD_SECONDS, SLOW_MO_RATE, paceAt, planClip } from './clipPlan';
 import { ClipStudio, type ClipProblem } from './clipStudio';
 import { Guide, type GuideScene, type Hint } from './guide';
@@ -100,6 +100,7 @@ export class Game {
   private session: Session | null = null;
   private guide = new Guide(1);
   private hints: (Hint | null)[] = [];
+  private posed: number[] = [];
   private starterPath: StarterPath | null = null;
   private goal: GoalDef = GOALS[0];
   private build: BuildState = new BuildState(GOALS[0], 1);
@@ -569,21 +570,20 @@ export class Game {
       this.moving[i] = !p.pose && this.walk(i, dt);
       this.touched[i] = this.moving[i] || intent.action || intent.rotLeft || intent.rotRight || intent.cycle || intent.freeze;
       const { kind, rot } = p;
-      if (intent.rotLeft) this.build.rotate(i, -1);
-      if (intent.rotRight) this.build.rotate(i, 1);
-      if (intent.cycle) this.build.cycle(i);
+      if (intent.rotLeft) this.turn(i, -1);
+      if (intent.rotRight) this.turn(i, 1);
+      if (intent.cycle) this.swap(i);
       if (intent.freeze) {
-        const result = this.build.freeze(i, c);
-        if (result.feedback === 'freeze') {
-          if (result.snapped) {
-            c.x = result.snapped.x;
-            c.z = result.snapped.z;
-          }
+        const feedback = this.build.freeze(i, c);
+        if (feedback === 'freeze') {
+          this.standAsBody(i);
           this.session.current.freezes += 1;
           this.guide.did(i, 'freeze');
+          this.posed.push(i);
           this.sfx.place('freeze');
-        } else if (result.feedback === 'unfreeze') {
+        } else if (feedback === 'unfreeze') {
           this.guide.did(i, 'release');
+          this.posed.push(i);
           this.sfx.place('pick');
         } else this.sfx.place('reject');
       }
@@ -614,6 +614,31 @@ export class Game {
     if (gauge >= 1 || this.buildTimeLeft <= 0) this.startAction();
   }
 
+  private turn(player: number, step: number): void {
+    if (this.build.rotate(player, step) === 'reject') this.sfx.place('reject');
+    this.standAsBody(player);
+  }
+
+  private swap(player: number): void {
+    const feedback = this.build.cycle(player);
+    if (!this.build.body(player)) return;
+    if (feedback === 'freeze') {
+      this.standAsBody(player);
+      this.guide.did(player, 'pose');
+      this.posed.push(player);
+    }
+    this.sfx.place(feedback === 'freeze' ? 'freeze' : 'reject');
+  }
+
+  private standAsBody(player: number): void {
+    const body = this.build.body(player);
+    if (!body) return;
+    const c = this.characters[player];
+    const { x, z } = gridPosition(body.gx, body.gz, body.yMm);
+    Object.assign(c, { x, z });
+    faceRot(c, body.rot);
+  }
+
   private walk(player: number, dt: number): boolean {
     const c = this.characters[player];
     const { x, z } = c;
@@ -633,7 +658,8 @@ export class Game {
       lastChance: this.lastSeconds > 0,
       seats: this.build.players.map(({ kind }, i) => ({
         device: lastUsed(this.roster[i]?.devices.filter(this.isConnected) ?? [], (d) => this.input.usedAt(d)),
-        releasePresses: this.build.pressesToRelease(i, this.characters[i]),
+        frozen: this.build.players[i].pose !== null,
+        otherPose: this.build.otherPose(i) !== null,
         partsLeft: kind ? this.build.budget(kind) : 0,
         badSpot: this.build.badSpot(i),
         noRoom: !this.build.canFreeze(i, this.characters[i]),
@@ -665,7 +691,7 @@ export class Game {
         lost: on.length === 0,
         kind: p.kind,
         left: p.kind ? this.build.budget(p.kind) : 0,
-        rot: p.rot,
+        rot: this.build.body(i)?.rot ?? p.rot,
         pose: p.pose,
         reason: p.ghost?.reason ?? null,
         state: p.ghost?.state ?? null,
@@ -882,6 +908,8 @@ export class Game {
       if (e.type === 'impact') {
         if (e.strength >= 0.25) this.sfx.impact(e.strength);
         if (e.strength >= DUST_STRENGTH) this.stage.impact(e.entity, e.position, e.strength);
+      } else if (e.type === 'launch') {
+        this.stage.push(e.entity, e.position);
       } else if (e.type === 'squeak') {
         this.sfx.squeak();
       } else if (e.type === 'meow') {
@@ -956,10 +984,18 @@ export class Game {
     this.showPath();
     this.stage.update(dt);
     this.screens.setHeadTags(perPlayer((i) => this.headTag(i)));
+    this.showPoseNames(building);
     const running = this.phase === 'action' || this.phase === 'replay' || this.phase === 'result';
     const sleeper = title ? null : this.sleeperLabel(this.props);
     this.screens.setGrandpa(sleeper, running && Boolean(sleeper?.awake));
     this.screens.setBreak(this.phase === 'result' ? this.stage.breakLabelPoint() : null);
+  }
+
+  private showPoseNames(building: boolean): void {
+    for (const player of this.posed.splice(0)) {
+      const pose = building ? this.build.players[player].pose : null;
+      this.screens.poseName(player, pose && this.stage.tagPoint(player), pose ? POSES[pose].label : '');
+    }
   }
 
   private sleeperLabel(props: PropState): ClipView['grandpa'] {

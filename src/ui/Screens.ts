@@ -8,7 +8,7 @@ import type { ChainStep, JudgeReason } from '../sim/run';
 import type { Hint } from '../game/guide';
 import { MAX_PLAYERS } from '../game/party';
 import type { GoalRecord } from '../game/session';
-import { TagStack, inView, type Box, type Size } from '../render/tagStack';
+import { TAG_GAP, TagStack, inView, type Box, type Size } from '../render/tagStack';
 
 export type ScreenName = 'title' | 'goal' | 'build' | 'action' | 'clip' | 'result' | 'summary' | 'none';
 
@@ -85,9 +85,9 @@ function esc(text: string): string {
 const ACTION_LABELS: [KeyAction, string][] = [
   ['move', '이동'],
   ['place', '놓기 / 집기'],
-  ['rotate', '회전'],
-  ['cycle', '부품 바꾸기'],
-  ['freeze', '몸 굳히기'],
+  ['rotate', '회전 (굳은 몸도)'],
+  ['cycle', '부품·자세 바꾸기'],
+  ['freeze', '몸 굳히기 / 풀기'],
   ['run', '작동 (길게)'],
 ];
 const CONTROL_COLUMNS: [DeviceId, string][] = [
@@ -160,6 +160,7 @@ export class Screens {
   private readonly headTags: HTMLElement[] = [];
   private readonly tagSizes: Size[] = [];
   private readonly tagStack = new TagStack();
+  private tagBoxes: (Box | null)[] = [];
   private walls: Box[] | null = null;
   private view: Size | null = null;
   private readonly loading: HTMLElement;
@@ -479,7 +480,8 @@ export class Screens {
       return { x: tag.x - width / 2, y: tag.y - height, width, height };
     });
     this.walls ??= this.measureWalls();
-    this.tagStack.place(wanted, view, this.walls).forEach((box, i) => {
+    this.tagBoxes = this.tagStack.place(wanted, view, this.walls);
+    this.tagBoxes.forEach((box, i) => {
       if (box) this.headTags[i].style.transform = `translate(${box.x}px, ${box.y}px)`;
     });
   }
@@ -497,13 +499,22 @@ export class Screens {
     if (pos) this.breakLabel.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
   }
 
-  popup(pos: { x: number; y: number }, text: string): void {
+  popup(pos: { x: number; y: number }, text: string): HTMLElement {
     const p = document.createElement('div');
     p.className = 'float-label popup';
     p.textContent = text;
     p.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
     this.labels.append(p);
     window.setTimeout(() => p.remove(), 1100);
+    return p;
+  }
+
+  poseName(player: number, head: { x: number; y: number } | null, label: string): void {
+    this.labels.querySelector(`.popup.p${player + 1}`)?.remove();
+    if (!head) return;
+    const plate = this.tagBoxes[player];
+    const y = Math.min(head.y, plate?.y ?? head.y) - TAG_GAP;
+    this.popup({ x: head.x, y }, label).classList.add('pose', `p${player + 1}`);
   }
 
   clearPopups(): void {

@@ -1,18 +1,19 @@
-// 플레이 테스트 (2인·4인 실제 입력, 모의 패드와 끊김, 첫 판 안내, 세 목표 완주, 실패와 수리, 작동 중 개입과 마지막 기회, 리플레이 해시, 클립 저장, 캐릭터 반응·연출·글자 대비)
+// 플레이 테스트 (2인·4인 실제 입력, 모의 패드와 끊김, 첫 판 안내, 몸 자세 넷, 세 목표 완주, 실패와 수리, 작동 중 개입과 마지막 기회, 리플레이 해시, 클립 저장, 캐릭터 반응·연출·글자 대비)
 import { expect, test, type Page } from '@playwright/test';
 import type { DeviceId } from '../src/input/devices';
 import { planClip } from '../src/game/clipPlan';
 import { SCENE_COLORS } from '../src/render/palette';
 import { GOALS } from '../src/sim/data/goals';
+import { POSES, type PoseKind } from '../src/sim/data/parts';
 import type { Layout } from '../src/sim/layout';
-import { loadRapier } from '../src/sim/rapier';
-import { simulate, type RunOutcome } from '../src/sim/run';
+import { loadRapier, type Rapier } from '../src/sim/rapier';
+import { RunSim, simulate, type RunOutcome } from '../src/sim/run';
 import { M1_SOLUTIONS } from './fixtures/m1-solutions';
 import { RESCUES } from './fixtures/m2-rescues';
-import { FOUR_BODIES } from './fixtures/party-layouts';
+import { BELLY_BUMP, FOUR_BODIES, FOUR_POSES, POSE_ROW } from './fixtures/party-layouts';
 import { actAtOnce, changedShare, colorsIn, onFloor, openClip, watchClip, type ClipSample } from './helpers/clip';
 import { closeup, collectErrors, diag, enterBuild, hold, joinParty, loadLayout, openGame, recordRuns, runLog, sampleDiag, settleCamera, waitPhase, type Diag } from './helpers/game';
-import { installPads, setPad, tapPad, tapTogether, waitFrames, walkPad } from './helpers/pads';
+import { installPads, setPad, tapPad, tapTogether, waitFrames, walkPad, type PadButton } from './helpers/pads';
 import { colorHex, contrastOf, cssColor } from './helpers/ui-contrast';
 
 const SHOTS = 'artifacts/m1';
@@ -296,6 +297,40 @@ function hiddenBy(sample: ClipSample, point: { x: number; y: number } | null): s
   return sample.clip.texts.filter((t) => t.size > 36 && point.x > t.x - 24 && point.x < t.x + t.width + 24 && point.y > t.y - 12 && point.y < t.y + t.height + 12).map((t) => t.text);
 }
 
+type Move = 'freeze' | 'cycle' | 'left' | 'right';
+const SEAT_KEYS: Record<Move, [string, string, PadButton]> = {
+  freeze: ['KeyC', 'Quote', 'y'],
+  cycle: ['KeyR', 'Semicolon', 'x'],
+  left: ['KeyQ', 'Comma', 'lb'],
+  right: ['KeyE', 'Period', 'rb'],
+};
+
+async function everyone(page: Page, move: Move): Promise<void> {
+  const [left, right, button] = SEAT_KEYS[move];
+  await page.keyboard.press(left);
+  await page.keyboard.press(right);
+  await tapTogether(page, [[0, button], [1, button]]);
+}
+
+async function poseNames(page: Page): Promise<(string | null)[]> {
+  const { names, bad } = await page.evaluate(() => {
+    const bad: string[] = [];
+    const names = [1, 2, 3, 4].map((n) => {
+      const popups = [...document.querySelectorAll(`.popup.p${n}`)];
+      const plate = document.querySelector(`.head-tag.p${n}:not([hidden])`)?.getBoundingClientRect();
+      if (popups.length > 1) bad.push(`P${n} ${popups.length}개`);
+      for (const { left, right, top, bottom } of popups.map((p) => p.getBoundingClientRect())) {
+        if (plate && left < plate.right && plate.left < right && top < plate.bottom && plate.top < bottom) bad.push(`P${n} 글자 판과 겹침`);
+        if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight) bad.push(`P${n} 화면 밖`);
+      }
+      return popups[0]?.textContent ?? null;
+    });
+    return { names, bad };
+  });
+  expect(bad, 'PO-9 떠오르는 자세 이름').toEqual([]);
+  return names;
+}
+
 test.setTimeout(300_000);
 
 test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
@@ -372,18 +407,12 @@ test('AC-16~AC-27 M1 한 판을 끝까지 진행한다', async ({ page }) => {
   expect((await diag(page)).layout.bodies.some((b) => b.player === 0 && b.pose === 'pillar')).toBe(true);
   await page.keyboard.press('Quote');
   await expect.poll(async () => (await diag(page)).players[1].frozen).toBe('pillar');
-  await page.keyboard.press('KeyC');
-  await expect.poll(async () => (await diag(page)).players[0].frozen).not.toBe('pillar');
+  await page.keyboard.press('KeyR');
+  await expect.poll(async () => (await diag(page)).players[0].frozen, 'AC-20 바꾸기 키는 다음 자세').toMatch(/slope|bumper|curl/);
   await shot(page, '05-frozen');
-  const afterSecond = (await diag(page)).players[0].frozen;
-  if (afterSecond === 'slope') {
-    await page.keyboard.press('KeyC');
-  }
-  await expect.poll(async () => (await diag(page)).players[0].frozen).toBe(null);
-  for (let i = 0; i < 3 && (await diag(page)).players[1].frozen !== null; i++) {
-    await page.keyboard.press('Quote');
-    await page.waitForTimeout(80);
-  }
+  await page.keyboard.press('KeyC');
+  await expect.poll(async () => (await diag(page)).players[0].frozen, 'AC-20 굳히기 키 한 번에 풀림').toBe(null);
+  await page.keyboard.press('Quote');
   await expect.poll(async () => (await diag(page)).players[1].frozen).toBe(null);
 
   await hold(page, ['KeyS'], 2500);
@@ -690,7 +719,7 @@ test('GD-3·GD-5·GD-8~GD-10 네 명이 첫 빌드에서 각자 자기 키로 �
   const turns: [string, string, [string, string, 'x' | 'lb' | 'y']][] = [
     ['rotate', '돌리기', ['KeyR', 'Semicolon', 'x']],
     ['freeze', '몸 굳히기', ['KeyQ', 'Comma', 'lb']],
-    ['release', '풀기', ['KeyC', 'Quote', 'y']],
+    ['pose', '자세 바꾸기', ['KeyC', 'Quote', 'y']],
   ];
   for (const [step, text, [left, right, button]] of turns) {
     await page.keyboard.press(left);
@@ -698,33 +727,37 @@ test('GD-3·GD-5·GD-8~GD-10 네 명이 첫 빌드에서 각자 자기 키로 �
     await tapTogether(page, [[3, button], [1, button]]);
     await expect.poll(async () => (await diag(page)).guide.hints.map((h) => h?.text), { message: `GD-3 모두 ${step}`, intervals: [20] }).toEqual(Array(4).fill(text));
   }
+  await shot(page, 'guide-frozen', PARTY);
   const frozen = await diag(page);
   expect(frozen.players.map((p) => p.frozen), 'GD-3 모두 기둥').toEqual(Array(4).fill('pillar'));
-  const presses = frozen.guide.hints.map((h) => h?.keys.length ?? 0);
-  expect([presses[2], presses[3]], 'GD-3 경사가 들어가는 자리는 두 번, 아니면 한 번').toEqual([2, 1]);
-  expect(frozen.guide.hints[2]?.keys, 'GD-3 기둥이면 두 번').toEqual(['Y', 'Y']);
+  const cells = (d: Diag) => d.players.map((_, i) => d.layout.bodies.find((b) => b.player === i)).map((b) => [b?.gx ?? NaN, b?.gz ?? NaN]);
+  const stands = (d: Diag) => d.players.map(({ position: { x, z } }) => [x * 4, z * 4]);
+  expect(stands(frozen), 'PO-8 굳으면 사람도 그 칸으로').toEqual(cells(frozen));
+  expect(frozen.guide.hints.map((h) => h?.keys), 'PO-10 자세 바꾸기는 부품 바꾸기 키 하나').toEqual([['R'], [';'], ['X'], ['X']]);
   await expectTags(page, [0, 1, 2, 3], '굳은 몸의 안내');
-  await shot(page, 'guide-frozen', PARTY);
-  await tapPad(page, 3, 'y');
-  await expect.poll(async () => (await diag(page)).guide.hints[2]?.keys, { message: 'GD-3 경사면 한 번', intervals: [20] }).toEqual(['Y']);
+  await page.keyboard.press('KeyR');
+  await page.keyboard.press('Semicolon');
+  await tapTogether(page, [[3, 'x'], [1, 'x']]);
+  await expect.poll(async () => (await diag(page)).guide.hints.map((h) => [h?.text, h?.keys]), { message: 'PO-10 바꾸면 풀기, 키는 언제나 하나', intervals: [20], timeout: 1_000 }).toEqual([['C'], ["'"], ['Y'], ['Y']].map((keys) => ['풀기', keys]));
+  const swapped = await diag(page);
+  expect(swapped.players.map((p) => p.frozen), 'PO-10 모두 다음 자세인 경사').toEqual(Array(4).fill('slope'));
+  expect(cells(swapped).map(([gx, gz], i) => [gx - cells(frozen)[i][0], gz - cells(frozen)[i][1]]), 'PO-8 탁자에 막힌 P4만 한 칸 비켜 앉음').toEqual([[0, 0], [0, 0], [0, 0], [0, 1]]);
+  expect(stands(swapped), 'PO-8 사람도 몸을 따라감').toEqual(cells(swapped));
   await tapPad(page, 3, 'y');
   await waitHint(page, 2, 'run', 'GD-3 부품과 굳은 몸이 6개를 넘어 작동');
   expect((await diag(page)).guide.hints[2], 'GD-3').toEqual({ step: 'run', text: '길게: 작동!', keys: ['Start'], pad: true });
   await shot(page, 'guide-run', PARTY);
 
-  for (const key of [...Array(presses[0]).fill('KeyC'), ...Array(presses[1]).fill('Quote')]) {
-    await page.keyboard.press(key);
-    await waitFrames(page);
-  }
-  await tapPad(page, 1, 'y');
-  await expect.poll(async () => (await diag(page)).players.map((p) => p.frozen), { message: 'GD-3 그려진 키만큼 누르면 풀림', intervals: [20] }).toEqual([null, null, null, null]);
   await page.keyboard.press('KeyC');
-  await expect.poll(async () => (await diag(page)).players[0].frozen, { intervals: [20] }).toBe('pillar');
+  await page.keyboard.press('Quote');
+  await tapPad(page, 1, 'y');
+  await expect.poll(async () => (await diag(page)).players.map((p) => p.frozen), { message: 'GD-3 그려진 키를 누르면 풀림', intervals: [20] }).toEqual([null, null, null, null]);
+  await page.keyboard.press('KeyC');
+  await expect.poll(async () => (await diag(page)).players[0].frozen, { message: 'PO-8 다시 굳으면 마지막 자세', intervals: [20] }).toBe('slope');
   expect(hintSteps(await diag(page))[0], 'GD-3 한 번 풀어 봤으면 다시 굳어도 작동').toBe('run');
-  while ((await diag(page)).players[0].frozen) {
-    await page.keyboard.press('KeyC');
-    await waitFrames(page);
-  }
+  await waitFrames(page);
+  await page.keyboard.press('KeyC');
+  await expect.poll(async () => (await diag(page)).players[0].frozen, { intervals: [20] }).toBeNull();
   const sharing = await diag(page);
   expect([sharing.players[0].selectedPart, sharing.players[1].selectedPart, sharing.budgetLeft.ramp], 'P1과 P2가 하나 남은 경사로를 고름').toEqual(['ramp', 'ramp', 1]);
   await walkUntilGhost(page, 'KeyD', 'place');
@@ -825,11 +858,11 @@ test('GD-4~GD-7·GD-9 혼자 시작해 시간이 다 된 작동을 수리하고,
   await loadLayout(page, open.layout);
   await expect.poll(text, { message: 'GD-2 굳을 수 있으면 몸 굳히기', intervals: [20] }).toBe('몸 굳히기');
   await page.keyboard.press('KeyC');
-  await waitHint(page, 0, 'release', 'GD-2 굳으면 풀기');
-  while ((await diag(page)).players[0].frozen) {
-    await page.keyboard.press('KeyC');
-    await waitFrames(page);
-  }
+  await waitHint(page, 0, 'pose', 'GD-2 굳으면 자세 바꾸기');
+  expect(await poseNames(page), 'PO-9 혼자 할 때도 자세 이름이 글자 판 위에').toEqual(['기둥 몸', null, null, null]);
+  await page.keyboard.press('KeyR');
+  await waitHint(page, 0, 'release', 'GD-2 바꾸면 풀기');
+  await page.keyboard.press('KeyC');
   await waitHint(page, 0, null, 'GD-2 하나만 놓았고 시간이 남았으면 작동은 아직');
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(59));
   await waitHint(page, 0, 'run', 'GD-2 60초 안쪽이면 작동');
@@ -908,6 +941,148 @@ test('HD-3 네 명이 공이 가는 길에 줄지어 굳으면 사람 도미노�
   expectSameRun(ended, simulate(await loadRapier(), GOALS[0], row), 'HD-3 화면과 Node의 결과가 같음');
   expect(ended.art.characters.map((c) => c.mouth), 'HD-2 결과 화면에서는 넘어져 있어도 실망').toEqual(Array(4).fill('sad'));
   await shot(page, 'human-domino-end', PARTY);
+  expect(errors).toEqual([]);
+});
+
+test('PO-9 네 명이 저마다 제 키로 굳어서 자세를 바꾸고, 돌고, 푼다', async ({ page }) => {
+  test.setTimeout(20_000);
+  const errors = collectErrors(page);
+  await installPads(page);
+  await openGame(page);
+  await joinParty(page, ['kb-left', 'kb-right', 'pad0', 'pad1']);
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  await settleCamera(page);
+  const start = await diag(page);
+  const bodies = async () => (await diag(page)).layout.bodies.sort((a, b) => a.player - b.player);
+  await everyone(page, 'freeze');
+  const first = await bodies();
+  const stands = first.map(({ player, gx, gz, rot, yMm }) => ({ player, gx, gz, rot, yMm }));
+  expect(stands.map(({ player, gx, gz }) => [player, gx * 0.25, gz * 0.25]), 'PO-9 선 자리에서 굳음').toEqual(start.players.map(({ position: { x, z } }, i) => [i, x, z]));
+  const all = (pose: PoseKind, turn = 0) => stands.map((s) => ({ ...s, pose, rot: (s.rot + turn + 24) % 24 }));
+  expect(first, 'PO-9 처음은 기둥').toEqual(all('pillar'));
+  expect(await poseNames(page)).toEqual(Array(4).fill(POSES.pillar.label));
+  for (const pose of ['slope', 'bumper', 'curl'] as const) {
+    await everyone(page, 'cycle');
+    expect(await bodies(), `PO-9 ${pose}`).toEqual(all(pose));
+    expect(await poseNames(page), `PO-9 ${pose} 이름`).toEqual(Array(4).fill(POSES[pose].label));
+    if (pose === 'bumper') await shot(page, 'pose-names', PARTY);
+  }
+  for (const [move, turn] of [['right', 1], ['left', 0], ['left', -1]] as const) {
+    await everyone(page, move);
+    expect(await bodies(), `PO-9 ${turn * 15}°`).toEqual(all('curl', turn));
+  }
+  const turned = await diag(page);
+  for (const [i, { rot }] of all('curl', -1).entries()) await expect(page.locator(`.player-card.p${i + 1} .meta`), 'PO-9 카드에 자세와 몸의 각도').toHaveText(`회전 ${rot * 15}° · ${POSES.curl.icon} 공 몸으로 굳음`);
+  await page.keyboard.press('KeyF');
+  await page.keyboard.press('Slash');
+  await tapTogether(page, [[0, 'a'], [1, 'a']]);
+  await Promise.all([setPad(page, 0, { stick: [0, -1] }), setPad(page, 1, { stick: [0, -1] }), hold(page, ['KeyW', 'ArrowUp'], 250)]);
+  await Promise.all([0, 1].map((pad) => setPad(page, pad, { stick: [0, 0] })));
+  const stuck = await diag(page);
+  expect([stuck.layout, stuck.players], 'PO-9 굳은 동안에는 걷거나 놓지 못함').toEqual([turned.layout, turned.players]);
+  expect(stuck.players.map((p) => [p.selectedPart, p.rot]), 'PO-9 고른 부품과 각도는 그대로').toEqual(start.players.map((p) => [p.selectedPart, p.rot]));
+  await everyone(page, 'freeze');
+  await waitFrames(page);
+  const free = await diag(page);
+  expect(free.layout, 'PO-9 한 번에 풀림').toEqual({ ...start.layout, bodies: [] });
+  expect(await poseNames(page), 'PO-9 풀면 이름도 사라짐').toEqual([null, null, null, null]);
+  free.players.forEach(({ position: { x, z }, ghost }, i) => {
+    const a = ((stands[i].rot - 1) * Math.PI) / 12;
+    expect([ghost?.gx, ghost?.gz], `PO-9 P${i + 1}은 돌아선 쪽을 봄`).toEqual([Math.round((x + Math.cos(a) * 0.9) * 4), Math.round((z - Math.sin(a) * 0.9) * 4)]);
+  });
+  expect(free.session?.goals[0].freezes, 'PO-9 걷다가 굳은 것만 셈').toBe(4);
+  await everyone(page, 'freeze');
+  expect(await bodies(), 'PO-8 다시 굳으면 마지막 자세와 각도').toEqual(all('curl', -1));
+  expect((await diag(page)).session?.goals[0].freezes).toBe(8);
+  expect(errors).toEqual([]);
+});
+
+function mouthsByTick(R: Rapier, layout: Layout): { pushed: number; mouths: string[][]; end: RunOutcome } {
+  const sim = new RunSim(R, GOALS[0], layout);
+  const people = sim.entities.filter((e) => e.role === 'body').sort((a, b) => (a.player ?? 0) - (b.player ?? 0));
+  const homes = people.map((e) => sim.entityPosition(e));
+  const mouths = [people.map(() => 'line')];
+  while (!sim.finished) {
+    sim.step();
+    mouths[sim.tick] = people.map((e, i) => {
+      const at = sim.entityPosition(e);
+      const { x, z } = e.bodies[0].body.rotation();
+      const moved = Math.hypot(at.x - homes[i].x, at.y - homes[i].y, at.z - homes[i].z);
+      const tilted = 1 - 2 * (x * x + z * z) < Math.cos(Math.PI / 18);
+      return sim.tick - e.lastPush < 18 || (e.kind === 'curl' ? moved > 0.06 : tilted) ? 'round' : 'line';
+    });
+  }
+  return { pushed: mouths.findIndex((m) => m.some((mouth, i) => mouth === 'round' && people[i].pushes > 0)), mouths, end: sim.outcome as RunOutcome };
+}
+
+async function pauseAt(page: Page, tick: number): Promise<void> {
+  await page.waitForFunction((t) => {
+    const left = t - (window.__THREE_GAME_DIAGNOSTICS__?.run?.tick ?? 0);
+    if (left < 40) window.__THREE_GAME_TEST_HOOKS__?.setTimeScale(1);
+    if (left <= 0) window.__THREE_GAME_TEST_HOOKS__?.setPausedForScreenshot(true);
+    return left <= 0;
+  }, tick);
+}
+
+async function goOn(page: Page, timeScale: number): Promise<void> {
+  await setSpeed(page, timeScale);
+  await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setPausedForScreenshot(false));
+}
+
+test('PO-6·PO-12 네 자세가 차례로 이어지는 작동은 화면과 Node가 같고, 구르거나 쳐 내는 동안만 입이 동그랗다', async ({ page }) => {
+  test.setTimeout(25_000);
+  const errors = collectErrors(page);
+  await installPads(page);
+  await openGame(page);
+  await joinParty(page, ['kb-left', 'kb-right', 'pad0', 'pad1']);
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'goal');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'build');
+  const mouths = async () => (await diag(page)).art.characters.map((c) => c.mouth);
+  await loadLayout(page, POSE_ROW);
+  await expect.poll(mouths).toEqual(Array(4).fill('line'));
+  await settleCamera(page);
+  await closeup(page, `${PARTY}/poses-four.png`, [0, 1, 2, 3], 1500, 640);
+
+  const R = await loadRapier();
+  const bump = mouthsByTick(R, BELLY_BUMP);
+  await startRun(page, BELLY_BUMP, 8);
+  await pauseAt(page, bump.pushed + 2);
+  const [bumping] = (await diag(page)).art.characters;
+  expect(bumping.mouth, 'PO-12 쳐 내는 동안').toBe('round');
+  expect(bumping.lean, 'PO-12 공이 들어온 쪽으로 배를 내밂').toBeGreaterThan(0.1);
+  await closeup(page, `${PARTY}/pose-bumper.png`, [0], 900, 640);
+  await goOn(page, 8);
+  await waitPhase(page, 'result');
+  expectSameRun(await diag(page), bump.end, 'PO-6 배치기');
+  await page.keyboard.press('Space');
+  await waitPhase(page, 'repair');
+
+  const four = mouthsByTick(R, FOUR_POSES);
+  await page.evaluate(() => {
+    const seen: [number, string[]][] = [];
+    (window as unknown as { __mouths: typeof seen }).__mouths = seen;
+    const step = () => {
+      const d = window.__THREE_GAME_DIAGNOSTICS__;
+      if (d?.phase === 'action' && d.run) seen.push([d.run.tick, d.art.characters.map((c) => c.mouth ?? '')]);
+      requestAnimationFrame(step);
+    };
+    step();
+  });
+  await startRun(page, FOUR_POSES, 8);
+  await pauseAt(page, four.pushed + 2);
+  await closeup(page, `${PARTY}/pose-ball.png`, [0, 1], 900, 640);
+  await goOn(page, 4);
+  await waitPhase(page, 'result');
+  expectSameRun(await diag(page), four.end, 'PO-6 네 자세');
+  const seen = await page.evaluate(() => (window as unknown as { __mouths: [number, string[]][] }).__mouths);
+  expect(new Set(seen.map(([tick]) => tick)).size).toBeGreaterThan(60);
+  for (const [tick, shown] of seen) expect(shown, `PO-12 ${tick}틱의 네 표정`).toEqual(four.mouths[tick]);
+  expect(FOUR_POSES.bodies.map((_, i) => new Set(seen.map(([, m]) => m[i])).size), 'PO-12 구른 공 몸과 쳐 낸 배치기만 표정이 바뀜(기둥은 3° 기울고 맒)').toEqual([2, 2, 1, 1]);
   expect(errors).toEqual([]);
 });
 

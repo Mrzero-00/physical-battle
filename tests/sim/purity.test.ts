@@ -29,8 +29,9 @@ function matches(files: string[], pattern: RegExp): string[] {
 
 const FORBIDDEN = /from ['"]three|document\.|window\.|Math\.random|Date\.now|performance\.now|Math\.(sin|cos|tan|atan2|exp|pow|log|hypot)\(|\*\*/;
 const ID_BRANCH =
-  /(===|!==|case) *['"](bowling_ball|ping_pong_ball|domino_set|ramp|plank|book|seesaw|spring_pad|fan|toy_car|squeaky_duck|cat|candle_out|wake_grandpa|tv_on|candle|grandpa|tv_button)['"]/;
+  /(===|!==|case) *['"](bowling_ball|ping_pong_ball|domino_set|ramp|plank|book|seesaw|spring_pad|fan|toy_car|squeaky_duck|cat|candle_out|wake_grandpa|tv_on|candle|grandpa|tv_button|pillar|slope|bumper|curl)['"]/;
 const PROP_NAME = /\b(props|nodes)(\.|\[['"])(candle|grandpa|tv|tv_button)\b/;
+const POSE_NAME = /\bPOSES(\.|\[['"])(pillar|slope|bumper|curl)\b/;
 const PART_IDS = ['bowling_ball', 'ping_pong_ball', 'domino_set', 'ramp', 'plank', 'book', 'seesaw', 'spring_pad', 'fan', 'toy_car', 'squeaky_duck', 'cat'];
 
 describe('AC-5 시뮬레이션 순수성', () => {
@@ -40,8 +41,9 @@ describe('AC-5 시뮬레이션 순수성', () => {
 });
 
 describe('AC-7 데이터 정의', () => {
-  test('AC-7 코드는 부품·목표 id 문자열로 분기하지 않는다', () => {
+  test('AC-7·PO-13 코드는 부품·목표·자세 id 문자열로 분기하거나 자세를 이름으로 꺼내지 않는다', () => {
     expect(matches(walk('src'), ID_BRANCH)).toEqual([]);
+    expect(matches(walk('src'), POSE_NAME)).toEqual([]);
   });
 
   test('RD-5·RD-6 거실은 목표 데이터만 가져다 쓰고, 소품을 이름으로 꺼내지 않는다', () => {

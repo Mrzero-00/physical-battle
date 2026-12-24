@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { CLIP_COLORS, PLAYER_COLORS, SCENE_COLORS, STATUS_COLORS } from '../src/render/palette';
 import baseline from './fixtures/art-baseline.json' with { type: 'json' };
-import { FOUR_SPECTATORS } from './fixtures/party-layouts';
+import { FOUR_SPECTATORS, FOUR_STUCK } from './fixtures/party-layouts';
 import { artMetrics, captureCanvas, pageLumaMean } from './helpers/art-metrics';
 import { collectErrors, diag, enterBuild, hold, joinParty, loadLayout, openGame, sampleDiag, settleCamera, waitPhase } from './helpers/game';
 import { installPads } from './helpers/pads';
@@ -160,7 +160,11 @@ test('AP-10·AP-13 줄인 움직임이면 걸어도 튀거나 깜빡이지 않�
   expect(errors).toEqual([]);
 });
 
-test('AP-14·PT-17 부품을 다 쓰고 네 명이 구경하는 작동도 그리기 예산 안이다', async ({ page }) => {
+const CROWDS = [
+  { name: 'AP-14·PT-17 부품을 다 쓰고 네 명이 구경하는', layout: FOUR_SPECTATORS, walking: true },
+  { name: 'PO-14 부품을 다 쓰고 배치기 둘과 공 둘로 굳은', layout: FOUR_STUCK, walking: false },
+];
+for (const { name, layout, walking } of CROWDS) test(`${name} 작동도 그리기 예산 안이다`, async ({ page }) => {
   const errors = collectErrors(page);
   await installPads(page);
   await openGame(page);
@@ -169,7 +173,7 @@ test('AP-14·PT-17 부품을 다 쓰고 네 명이 구경하는 작동도 그리
   await waitPhase(page, 'goal');
   await page.keyboard.press('Space');
   await waitPhase(page, 'build');
-  await loadLayout(page, FOUR_SPECTATORS);
+  await loadLayout(page, layout);
   await page.evaluate(() => window.__THREE_GAME_TEST_HOOKS__?.setBuildTimeLeft(0));
   await waitPhase(page, 'action');
   const samples = await sampleDiag(page, 1500, 100);
@@ -177,7 +181,7 @@ test('AP-14·PT-17 부품을 다 쓰고 네 명이 구경하는 작동도 그리
   const triangles = Math.max(...samples.map((s) => s.d.renderer.triangles));
   console.log(`ART_STRESS calls=${calls} triangles=${triangles}`);
   expect(samples[samples.length - 1].d.placementCount).toBe(15);
-  expect(samples[0].d.art.characters.map((c) => c.visible), 'PT-17 네 명이 구경').toEqual([true, true, true, true]);
+  expect(samples[0].d.art.characters.map((c) => [c.visible, c.frozen]), '네 명이 모두 화면에 있음').toEqual(Array(4).fill([walking, !walking]));
   expect(calls).toBeGreaterThan(0);
   expect(calls).toBeLessThanOrEqual(280);
   expect(triangles).toBeLessThanOrEqual(750_000);

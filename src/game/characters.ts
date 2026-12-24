@@ -2,6 +2,7 @@
 import type { GoalDef } from '../sim/data/goals';
 import type { RoomDef } from '../sim/data/room';
 import { footprint, type Rect } from '../sim/layout';
+import { rotateYaw, vec } from '../sim/math';
 import type { PlayerIntent } from '../input/Input';
 
 export const MOVE_SPEED = 3.2;
@@ -76,6 +77,12 @@ export function faceToward(c: Character, dx: number, dz: number): void {
   if (len < 1e-6) return;
   c.fx = dx / len;
   c.fz = dz / len;
+}
+
+export function faceRot(c: Character, rot: number): void {
+  const ahead = rotateYaw(vec(1, 0, 0), rot);
+  c.fx = ahead.x;
+  c.fz = ahead.z;
 }
 
 export function facingRot(c: Character): number {

@@ -11,7 +11,7 @@ import type { PartKind } from '../../src/sim/data/parts';
 import { addPlacement, PROBLEM_LABELS } from '../../src/sim/layout';
 import type { NudgeResult } from '../../src/sim/nudge';
 
-const SEAT: Seat = { device: 'kb-left', releasePresses: 0, partsLeft: 2, badSpot: false, noRoom: false, moving: true, nudge: null };
+const SEAT: Seat = { device: 'kb-left', frozen: false, otherPose: true, partsLeft: 2, badSpot: false, noRoom: false, moving: true, nudge: null };
 const SCENE: GuideScene = { phase: 'build', goalIndex: 0, kindsLeft: 8, pieces: 0, secondsLeft: 150, lastChance: false, seats: [SEAT] };
 const STEPS: GuideStep[] = ['walk', 'place', 'cycle', 'rotate', 'freeze'];
 const PHASES: Phase[] = ['title', 'goal', 'build', 'repair', 'action', 'result', 'replay', 'clip', 'summary'];
@@ -183,10 +183,11 @@ describe('GD-2 상황별 규칙', () => {
     for (const done of [['walk'], ['walk', 'place'], ['walk', 'place', 'cycle']] as GuideStep[][]) expect(look(after(...done), solo({ noRoom: true, moving: false }), 1)?.text, done.join()).not.toBe('빈 곳으로');
   });
 
-  test('걷기·풀기·작동은 자리와 상관없고, 떨어진 부품의 바꾸기는 굳을 자리와 상관없다', () => {
+  test('걷기·자세 바꾸기·풀기·작동은 자리와 상관없고, 떨어진 부품의 바꾸기는 굳을 자리와 상관없다', () => {
     const bad = { badSpot: true, noRoom: true, moving: false };
     expect(look(new Guide(1), solo(bad), 1)?.text).toBe('걷기');
-    expect(look(after('walk'), solo({ ...bad, releasePresses: 1 }), 1)?.text).toBe('풀기');
+    expect(look(after('walk'), solo({ ...bad, frozen: true }), 1)?.text).toBe('자세 바꾸기');
+    expect(look(after('walk', 'pose'), solo({ ...bad, frozen: true }), 1)?.text).toBe('풀기');
     expect(look(after(...STEPS), solo(bad, { pieces: 3 }), 1)?.text).toBe('길게: 작동!');
     expect(look(after('walk', 'cycle'), solo({ ...bad, badSpot: false, partsLeft: 0 }), 1)?.text).toBe('부품 바꾸기');
   });
@@ -231,29 +232,57 @@ describe('GD-2 상황별 규칙', () => {
     expect(step(guide)).toBe('cycle');
   });
 
-  test('굳어 있는 동안에는 남은 누름 수만큼 풀기, 풀리면 하던 단계로', () => {
+  test('PO-10 굳으면 자세 바꾸기가 먼저, 바꾸면 풀기, 풀리면 하던 단계로. 키는 언제나 하나', () => {
     const guide = after('freeze');
-    expect(look(guide, solo({ releasePresses: 2 }))).toEqual({ step: 'release', text: '풀기', keys: ['C', 'C'], pad: false });
-    expect(look(guide, solo({ releasePresses: 1 }))).toEqual({ step: 'release', text: '풀기', keys: ['C'], pad: false });
+    const still = solo({ frozen: true });
+    expect(look(guide, still)).toEqual({ step: 'pose', text: '자세 바꾸기', keys: ['R'], pad: false });
+    guide.did(0, 'pose');
+    expect(look(guide, still)).toEqual({ step: 'release', text: '풀기', keys: ['C'], pad: false });
     guide.did(0, 'release');
     expect(step(guide)).toBe('walk');
+    expect(step(guide, still), '둘 다 해 본 사람이 다시 굳으면').toBeNull();
   });
 
-  test('풀기는 6초 뒤에 작동이 나올 때만 자리를 내준다', () => {
-    const still = { releasePresses: 2 };
+  test('PO-10 자세 바꾸기는 3초까지, 들어가는 다른 자세가 있을 때만', () => {
+    const still = solo({ frozen: true });
     const guide = after('freeze');
-    expect(step(guide, solo(still), 100)).toBe('release');
-    expect(step(guide, solo(still)), '작동할 때가 아님').toBe('release');
-    expect(step(guide, solo(still, { pieces: 3 }))).toBe('run');
-    guide.ranByHand();
-    expect(step(guide, solo(still, { phase: 'repair', secondsLeft: 30 })), '작동해 본 뒤의 수리').toBe('release');
+    expect(step(guide, still, 2.9)).toBe('pose');
+    expect(step(guide, still, 0.1)).toBe('pose');
+    expect(step(guide, still)).toBe('release');
+    const tight = after('freeze');
+    expect(step(tight, solo({ frozen: true, otherPose: false }), 100)).toBe('release');
+    expect(step(tight, still), '자리가 나면').toBe('pose');
+  });
+
+  test('PO-10 3초를 다 못 보고 풀면 다음에 굳을 때 남은 만큼 나온다', () => {
+    const still = solo({ frozen: true });
+    const guide = after('walk', 'place', 'cycle', 'rotate', 'freeze');
+    expect(step(guide, still, 2)).toBe('pose');
+    guide.did(0, 'release');
+    expect(step(guide)).toBeNull();
+    expect(step(guide, still, 1)).toBe('pose');
+    expect(step(guide, still)).toBeNull();
+  });
+
+  test('PO-10 작동이 나올 때는 자세 바꾸기와 풀기를 합쳐 6초 뒤에 자리를 내준다', () => {
+    const still = { frozen: true };
+    const enough = solo(still, { pieces: 3 });
     const early = after('freeze');
-    expect(step(early, solo(still, { pieces: 3 }), 5.9)).toBe('release');
-    expect(step(early, solo(still, { pieces: 3 }), 0.1)).toBe('release');
-    expect(step(early, solo(still, { pieces: 3 }))).toBe('run');
+    expect(step(early, enough, 3)).toBe('pose');
+    expect(step(early, enough, 2.9)).toBe('release');
+    expect(step(early, enough, 0.1)).toBe('release');
+    expect(step(early, enough)).toBe('run');
+    const late = after('freeze');
+    for (const [now, dt] of [['pose', 3], ['release', 100], ['release', 1]] as const) expect(step(late, solo(still), dt), '작동할 때가 아님').toBe(now);
+    expect(step(late, enough)).toBe('run');
+    late.ranByHand();
+    expect(step(late, solo(still, { phase: 'repair', secondsLeft: 30 })), '작동해 본 뒤의 수리').toBe('release');
+    const changed = after('freeze', 'pose');
+    expect(step(changed, enough, 6)).toBe('release');
+    expect(step(changed, enough)).toBe('run');
     const knows = after('freeze', 'release');
-    expect(step(knows, solo(still))).toBeNull();
-    expect(step(knows, solo(still, { pieces: 3 }))).toBe('run');
+    expect(step(knows, enough), '풀어 본 사람은 바로').toBe('run');
+    expect(step(after('freeze', 'pose', 'release'), solo(still))).toBeNull();
   });
 
   test('끊기면 안내가 없고, 이어지면 남은 초까지 그대로', () => {
@@ -443,7 +472,7 @@ describe('GD-2 고스트로 보는 나쁜 자리', () => {
 
 test('GD-2 굳을 자리가 있는지가 실제로 굳는지와 같다', () => {
   const [goal] = GOALS;
-  const seen = { pillar: 0, slope: 0, none: 0 };
+  const seen = { pillar: 0, slope: 0, bumper: 0, curl: 0, none: 0 };
   for (const z of [1, 1.5, 2.6]) {
     for (let x = -4.4; x <= 4.4; x += 0.4) {
       for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -462,41 +491,5 @@ test('GD-2 굳을 자리가 있는지가 실제로 굳는지와 같다', () => {
       }
     }
   }
-  expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(3);
-});
-
-test('GD-2 굳을 자리를 잴 때는 내 몸만 빼고 본다', () => {
-  const build = new BuildState(GOALS[0], 2);
-  const [first, second] = [0, 1].map((index) => ({ ...spawnCharacter(index, GOALS[0].room), x: 0, z: 1.5, fx: 1, fz: 0 }));
-  expect([build.canFreeze(1, second), build.freeze(0, first).feedback]).toEqual([true, 'freeze']);
-  expect([build.canFreeze(1, second), build.freeze(1, second).feedback], '남이 굳은 자리').toEqual([false, 'reject']);
-  second.x = 2;
-  expect([build.freeze(1, second).feedback, build.players[1].pose, build.pressesToRelease(1, second)], '내가 굳은 자리').toEqual(['freeze', 'pillar', 2]);
-  expect([build.freeze(1, second).feedback, build.players[1].pose, build.pressesToRelease(1, second)]).toEqual(['freeze', 'slope', 1]);
-});
-
-test('GD-3 풀릴 때까지 남은 누름 수가 실제로 누르는 수와 같다', () => {
-  const [goal] = GOALS;
-  const spots = [[0, 1.5], [-4.6, -3.6], [4.6, 3.6], [-1.5, 1.75], [2.25, 0.5], [0, -1.5], [-3.6, 1.9], [3.3, -2.6]];
-  const seen = new Set<number>();
-  for (const [x, z] of spots) {
-    for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const build = new BuildState(goal, 1);
-      const c = { ...spawnCharacter(0, goal.room), x, z, fx, fz };
-      expect(build.pressesToRelease(0, c)).toBe(0);
-      while (build.freeze(0, c).feedback === 'freeze') {
-        const expected = build.pressesToRelease(0, c);
-        seen.add(expected);
-        const copy = new BuildState(goal, 1);
-        copy.restore(build.layout);
-        let presses = 0;
-        while (copy.players[0].pose) {
-          copy.freeze(0, c);
-          presses += 1;
-        }
-        expect(expected, `${x},${z} ${fx},${fz}`).toBe(presses);
-      }
-    }
-  }
-  expect([...seen].sort()).toEqual([1, 2]);
+  expect(Math.min(seen.pillar, seen.none), JSON.stringify(seen)).toBeGreaterThan(3);
 });
